@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, User, Video, Star, Check } from 'lucide-react';
+import { Clock, User, Video } from 'lucide-react';
 import type { ClassSession } from '../../../data/mockStudentData';
-import ReviewModal from '../ReviewModal';
 import { Pagination } from '../../Pagination';
 import '../../../styles/student/ScheduleTab.css';
 
@@ -103,14 +102,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   formatTime = defaultFormatTime,
   onJoinRoom
 }) => {
-  const [selectedSessionForReview, setSelectedSessionForReview] = useState<ClassSession | null>(null);
-  const [reviewedSessionIds, setReviewedSessionIds] = useState<Set<string>>(new Set());
   const [currentPage, setCurrentPage] = useState<number>(1);
   const ITEMS_PER_PAGE = 6;
-
-  const handleReviewSuccess = (sessionId: string) => {
-    setReviewedSessionIds(prev => new Set(prev).add(sessionId));
-  };
 
   const safeSessions = Array.isArray(classSessions) ? classSessions : [];
 
@@ -139,7 +132,6 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             const isValidDate = !isNaN(sessionDate.getTime());
             const day = isValidDate ? sessionDate.getDate() : '--';
             const month = isValidDate ? `Thg ${sessionDate.getMonth() + 1}` : '--';
-            const isReviewed = reviewedSessionIds.has(session.session_id);
             const badgeInfo = getStatusBadgeInfo(session.status);
             const { disabled: btnDisabled, label: btnLabel } = getEnterRoomButtonProps(session);
             const classroomRoute = getClassroomRoute(session);
@@ -191,60 +183,14 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                       {btnLabel}
                     </a>
                   ) : (
-                    <>
-                      <button
-                        className="btn-meeting-link"
-                        disabled
-                        data-testid="btn-enter-room-disabled"
-                        style={{ opacity: 0.6, cursor: 'not-allowed' }}
-                      >
-                        {btnLabel}
-                      </button>
-
-                      {session.status === 'completed' && (
-                        isReviewed ? (
-                          <button
-                            disabled
-                            style={{
-                              padding: '8px 14px',
-                              borderRadius: '8px',
-                              background: 'rgba(16, 185, 129, 0.15)',
-                              color: '#34d399',
-                              border: '1px solid rgba(16, 185, 129, 0.3)',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              cursor: 'default'
-                            }}
-                          >
-                            <Check size={14} /> Đã đánh giá
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => setSelectedSessionForReview(session)}
-                            style={{
-                              padding: '8px 14px',
-                              borderRadius: '8px',
-                              background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                              color: '#ffffff',
-                              border: 'none',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              boxShadow: '0 4px 12px rgba(245, 158, 11, 0.3)',
-                              transition: 'transform 0.15s ease'
-                            }}
-                          >
-                            <Star size={14} fill="#ffffff" /> Đánh giá ⭐
-                          </button>
-                        )
-                      )}
-                    </>
+                    <button
+                      className="btn-meeting-link"
+                      disabled
+                      data-testid="btn-enter-room-disabled"
+                      style={{ opacity: 0.6, cursor: 'not-allowed' }}
+                    >
+                      {btnLabel}
+                    </button>
                   )}
                 </div>
               </div>
@@ -261,18 +207,6 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
         <p className="empty-schedule-message" data-testid="empty-schedule" style={{ color: 'var(--text-muted)' }}>
           Chưa có lịch học nào
         </p>
-      )}
-
-      {/* REVIEW MODAL */}
-      {selectedSessionForReview && (
-        <ReviewModal
-          isOpen={!!selectedSessionForReview}
-          onClose={() => setSelectedSessionForReview(null)}
-          bookingId={selectedSessionForReview.booking_id || selectedSessionForReview.session_id}
-          tutorName={selectedSessionForReview.tutorName}
-          courseTitle={selectedSessionForReview.courseTitle}
-          onSuccess={() => handleReviewSuccess(selectedSessionForReview.session_id)}
-        />
       )}
     </div>
   );
