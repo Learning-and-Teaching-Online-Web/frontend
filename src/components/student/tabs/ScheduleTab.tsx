@@ -12,6 +12,43 @@ export interface ScheduleTabProps {
 }
 
 /**
+ * Trả về { disabled, label } cho nút "Vào phòng học" tùy theo trạng thái buổi học
+ */
+export function getEnterRoomButtonProps(session: ClassSession): {
+  disabled: boolean;
+  label: string;
+} {
+  const normalized = (session.status || '').toLowerCase();
+  if (normalized === 'upcoming' || normalized === 'scheduled' || normalized === 'ongoing') {
+    return { disabled: false, label: 'Vào phòng học' };
+  }
+  return { disabled: true, label: 'Đã kết thúc' };
+}
+
+/**
+ * Trả về đường dẫn phòng học /classroom/:scheduleId
+ */
+export function getClassroomRoute(session: ClassSession): string {
+  const targetId = session.schedule_id || session.session_id;
+  return `/classroom/${targetId}`;
+}
+
+/**
+ * Xử lý click nút "Vào phòng học" để điều hướng SPA sang /classroom/:scheduleId
+ */
+export function handleEnterRoomClick(
+  e: { preventDefault: () => void },
+  session: ClassSession,
+  onJoinRoom?: (scheduleId: string) => void
+): void {
+  const targetId = session.schedule_id || session.session_id;
+  if (onJoinRoom && targetId) {
+    e.preventDefault();
+    onJoinRoom(targetId);
+  }
+}
+
+/**
  * Helper ánh xạ trạng thái sang class badge và tiêu đề hiển thị tương ứng
  * - upcoming / scheduled: Xanh dương
  * - ongoing: Xanh lá
@@ -104,6 +141,8 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             const month = isValidDate ? `Thg ${sessionDate.getMonth() + 1}` : '--';
             const isReviewed = reviewedSessionIds.has(session.session_id);
             const badgeInfo = getStatusBadgeInfo(session.status);
+            const { disabled: btnDisabled, label: btnLabel } = getEnterRoomButtonProps(session);
+            const classroomRoute = getClassroomRoute(session);
 
             return (
               <div
@@ -141,29 +180,25 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  {session.status === 'scheduled' || session.status === 'upcoming' || session.status === 'ongoing' ? (
+                  {!btnDisabled ? (
                     <a
-                      href={session.meetingLink || `/classroom/${session.schedule_id || session.session_id}`}
-                      onClick={(e) => {
-                        const targetId = session.schedule_id || session.session_id;
-                        if (onJoinRoom && targetId) {
-                          e.preventDefault();
-                          onJoinRoom(targetId);
-                        }
-                      }}
+                      href={classroomRoute}
+                      data-testid="btn-enter-room"
+                      onClick={(e) => handleEnterRoomClick(e, session, onJoinRoom)}
                       className="btn-meeting-link"
                     >
                       <Video size={16} />
-                      Vào phòng học
+                      {btnLabel}
                     </a>
                   ) : (
                     <>
                       <button
                         className="btn-meeting-link"
                         disabled
+                        data-testid="btn-enter-room-disabled"
                         style={{ opacity: 0.6, cursor: 'not-allowed' }}
                       >
-                        Đã kết thúc
+                        {btnLabel}
                       </button>
 
                       {session.status === 'completed' && (
