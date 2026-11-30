@@ -1,19 +1,80 @@
-import React from 'react';
-import { Award, Plus } from 'lucide-react';
-import type { QuizAttempt } from '../../../data/mockStudentData';
+import React, { useState } from 'react';
+import { Award, Plus, Sparkles } from 'lucide-react';
+import type { EnrolledCourse, QuizAttempt } from '../../../data/mockStudentData';
+import {
+  GenerateQuizModal,
+  type GenerateQuizFormData
+} from '../GenerateQuizModal';
 import '../../../styles/student/QuizzesTab.css';
 
-interface QuizzesTabProps {
+export interface QuizzesTabProps {
   quizAttempts: QuizAttempt[];
   handleSimulateQuiz: (quizTitle: string, courseTitle: string) => void;
   formatDate: (isoString: string) => string;
+  isLoading?: boolean;
+  enrolledCourses?: EnrolledCourse[];
+  onGenerateQuiz?: (data: GenerateQuizFormData) => Promise<void> | void;
+}
+
+export interface QuizGenerateButtonState {
+  isDisabled: boolean;
+  showSpinner: boolean;
+  label: string;
+}
+
+/**
+ * Xác định trạng thái nút sinh đề AI dựa trên cờ isLoading [FE-D08].
+ */
+export function getQuizGenerateButtonState(isLoading: boolean): QuizGenerateButtonState {
+  if (isLoading) {
+    return {
+      isDisabled: true,
+      showSpinner: true,
+      label: 'Đang sinh đề AI...'
+    };
+  }
+
+  return {
+    isDisabled: false,
+    showSpinner: false,
+    label: 'Tạo đề thi AI'
+  };
 }
 
 export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   quizAttempts,
   handleSimulateQuiz,
-  formatDate
+  formatDate,
+  isLoading = false,
+  enrolledCourses = [],
+  onGenerateQuiz
 }) => {
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [internalLoading, setInternalLoading] = useState<boolean>(false);
+
+  const effectiveLoading = Boolean(isLoading || internalLoading);
+  const buttonState = getQuizGenerateButtonState(effectiveLoading);
+
+  const handleOpenModal = (): void => {
+    if (effectiveLoading) return;
+    setIsModalOpen(true);
+  };
+
+  const handleModalGenerate = async (data: GenerateQuizFormData): Promise<void> => {
+    if (!onGenerateQuiz) {
+      setIsModalOpen(false);
+      return;
+    }
+
+    setInternalLoading(true);
+    try {
+      await onGenerateQuiz(data);
+      setIsModalOpen(false);
+    } finally {
+      setInternalLoading(false);
+    }
+  };
+
   return (
     <div>
       <div className="content-header">
@@ -56,8 +117,42 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         </table>
       </div>
 
+      {/* Action area: AI Quiz Generator [FE-D08] */}
+      <div className="ai-quiz-generator-card" data-testid="ai-quiz-section">
+        <div style={{ flex: '1 1 280px' }}>
+          <h3 style={{ fontSize: '16px', color: 'var(--text-dark)', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Sparkles size={18} style={{ color: '#6366f1' }} />
+            Sinh đề thi trắc nghiệm bằng AI (Gemini)
+          </h3>
+          <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
+            Tạo nhanh bộ câu hỏi ôn luyện theo chủ đề, độ khó và số lượng câu hỏi tùy chọn.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="btn-generate-quiz-ai"
+          data-testid="btn-generate-quiz-ai"
+          disabled={buttonState.isDisabled}
+          aria-busy={effectiveLoading}
+          onClick={handleOpenModal}
+        >
+          {buttonState.showSpinner ? (
+            <span
+              className="quiz-spinner"
+              data-testid="quiz-loading-spinner"
+              role="status"
+              aria-label="Đang tải đề thi AI"
+            />
+          ) : (
+            <Sparkles size={16} />
+          )}
+          <span>{buttonState.label}</span>
+        </button>
+      </div>
+
       {/* Action area: Simulate taking a new quiz */}
-      <div style={{ marginTop: '24px', padding: '24px', backgroundColor: 'var(--bg-light)', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
+      <div style={{ marginTop: '20px', padding: '24px', backgroundColor: 'var(--bg-light)', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
         <h3 style={{ fontSize: '16px', color: 'var(--text-dark)', marginBottom: '8px' }}>
           <Award size={18} style={{ verticalAlign: 'middle', marginRight: '8px', color: 'var(--primary)' }} />
           Kiểm tra thử nghiệm năng lực (Mock Exam)
@@ -80,6 +175,14 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
           </button>
         </div>
       </div>
+
+      <GenerateQuizModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onGenerate={handleModalGenerate}
+        courses={enrolledCourses}
+        isLoading={effectiveLoading}
+      />
     </div>
   );
 };
