@@ -132,6 +132,7 @@ const StudentDashboard: React.FC = () => {
               quizAttempts={quizAttempts}
               handleSimulateQuiz={handlers.handleSimulateQuiz}
               formatDate={helpers.formatDate}
+              enrolledCourses={enrolledCourses}
             />
           )}
 
