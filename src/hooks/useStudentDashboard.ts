@@ -195,6 +195,28 @@ export const useStudentDashboard = () => {
     }
   };
 
+  const refreshQuizAttempts = async (): Promise<void> => {
+    try {
+      const quizAttemptsRes = await quizApi.getMyAttempts();
+      if (quizAttemptsRes && quizAttemptsRes.success && Array.isArray(quizAttemptsRes.data)) {
+        const mappedAttempts = quizAttemptsRes.data.map((qa: any): QuizAttempt => ({
+          attempt_id: qa.attempt_id,
+          quizTitle: qa.quiz?.title || 'Bài kiểm tra',
+          courseTitle: qa.quiz?.course?.title || 'Khóa học',
+          score: Number(qa.score),
+          totalPoints: Number(qa.total_points),
+          isPassed: qa.is_passed,
+          completedAt: qa.completed_at
+        }));
+        setQuizAttempts(mappedAttempts);
+      } else {
+        setQuizAttempts([]);
+      }
+    } catch (err) {
+      console.error('Error refreshing quiz attempts:', err);
+    }
+  };
+
   // Authentication check
   useEffect(() => {
     const authStatus = authStorage.isAuthenticated();
@@ -261,21 +283,7 @@ export const useStudentDashboard = () => {
         await fetchWalletData();
 
         // 3. Quiz Attempts
-        const quizAttemptsRes = await quizApi.getMyAttempts();
-        if (quizAttemptsRes && quizAttemptsRes.success && Array.isArray(quizAttemptsRes.data)) {
-          const mappedAttempts = quizAttemptsRes.data.map((qa: any): QuizAttempt => ({
-            attempt_id: qa.attempt_id,
-            quizTitle: qa.quiz?.title || 'Bài kiểm tra',
-            courseTitle: qa.quiz?.course?.title || 'Khóa học',
-            score: Number(qa.score),
-            totalPoints: Number(qa.total_points),
-            isPassed: qa.is_passed,
-            completedAt: qa.completed_at
-          }));
-          setQuizAttempts(mappedAttempts);
-        } else {
-          setQuizAttempts([]);
-        }
+        await refreshQuizAttempts();
 
         // 4. Favorite Tutors
         const favoritesRes = await favoriteApi.getMyFavorites();
@@ -566,6 +574,7 @@ export const useStudentDashboard = () => {
       handleProfileSubmit,
       handleRemoveFavorite,
       handleSimulateQuiz,
+      refreshQuizAttempts,
       handleLogout,
       handleAvatarFileChange,
       handleDeposit,
