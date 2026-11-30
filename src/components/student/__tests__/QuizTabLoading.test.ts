@@ -22,7 +22,10 @@ vi.mock('lucide-react', () => ({
   ChevronRight: () => null,
   Clock: () => null,
   Send: () => null,
-  XCircle: () => null
+  XCircle: () => null,
+  Bot: () => null,
+  Eye: () => null,
+  Trophy: () => null
 }));
 
 vi.mock('react-toastify', () => ({

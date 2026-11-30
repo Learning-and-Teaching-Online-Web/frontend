@@ -4,6 +4,7 @@ import type {
   ExamQuizData,
   SubmitQuizAnswerPayload
 } from '../components/student/QuizExamView';
+import type { QuizResultData } from '../components/student/QuizResultModal';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -97,6 +98,104 @@ export interface EnrichedSubmitQuizResult extends SubmitQuizResult {
   enrichedDetails: EnrichedScoringDetail[];
 }
 
+export interface AttemptOptionDetail {
+  option_id: string;
+  content: string;
+  is_correct: boolean;
+  order_index: number;
+}
+
+export interface AttemptQuestionDetail {
+  question_id: string;
+  question_text: string;
+  question_type: string;
+  explanation: string | null;
+  points: number;
+  order_index: number;
+  selected_option_id: string | null;
+  correct_option_id: string | null;
+  is_correct: boolean;
+  options: AttemptOptionDetail[];
+}
+
+export interface AttemptDetailApiData {
+  attempt_id: string;
+  quiz_id: string;
+  quiz_title: string;
+  course_id: string;
+  course_title: string;
+  score: number;
+  total_points: number;
+  passing_score: number;
+  is_passed: boolean;
+  duration_seconds: number | null;
+  started_at: string;
+  completed_at: string | null;
+  questions: AttemptQuestionDetail[];
+}
+
+/**
+ * Chuyển đổi kết quả sau khi nộp bài thành dữ liệu chuẩn cho QuizResultModal.
+ */
+export function mapSubmitResultToModalData(
+  enriched: EnrichedSubmitQuizResult
+): QuizResultData {
+  return {
+    attempt_id: enriched.attempt.attempt_id,
+    quiz_id: enriched.attempt.quiz_id,
+    quiz_title: enriched.quizTitle,
+    score: enriched.score,
+    total_points: enriched.total_points,
+    correct_count: enriched.correct_count,
+    total_questions: enriched.total_questions,
+    passing_score: enriched.passing_score,
+    is_passed: enriched.is_passed,
+    duration_seconds: enriched.attempt.duration_seconds ?? null,
+    completed_at: enriched.attempt.completed_at ?? null,
+    questions: enriched.enrichedDetails.map((detail) => ({
+      question_id: detail.question_id,
+      question_text: detail.question_text,
+      explanation: detail.explanation,
+      selected_option_id: detail.selected_option_id,
+      correct_option_id: detail.correct_option_id,
+      selected_option_content: detail.selected_option_content,
+      correct_option_content: detail.correct_option_content,
+      is_correct: detail.is_correct
+    }))
+  };
+}
+
+/**
+ * Chuyển đổi response từ GET /api/quizzes/attempts/:attemptId thành dữ liệu cho QuizResultModal.
+ */
+export function mapAttemptDetailToModalData(
+  detail: AttemptDetailApiData
+): QuizResultData {
+  return {
+    attempt_id: detail.attempt_id,
+    quiz_id: detail.quiz_id,
+    quiz_title: detail.quiz_title,
+    course_title: detail.course_title,
+    score: detail.score,
+    total_points: detail.total_points,
+    correct_count: detail.questions.filter((q) => q.is_correct).length,
+    total_questions: detail.questions.length,
+    passing_score: detail.passing_score,
+    is_passed: detail.is_passed,
+    duration_seconds: detail.duration_seconds,
+    completed_at: detail.completed_at,
+    questions: detail.questions.map((q) => ({
+      question_id: q.question_id,
+      question_text: q.question_text,
+      explanation: q.explanation,
+      selected_option_id: q.selected_option_id,
+      correct_option_id: q.correct_option_id,
+      is_correct: q.is_correct,
+      options: q.options
+    }))
+  };
+}
+
 /**
  * Ghép kết quả chấm điểm từ API nộp bài với nội dung câu hỏi và lời giải thích chi tiết.
  */
@@ -180,6 +279,15 @@ export const quizApi = {
     const response = await axiosClient.post<ApiResponse<SubmitQuizResult>>(
       `/quizzes/${quizId}/submit`,
       payload
+    );
+    return response.data;
+  },
+
+  getAttemptDetail: async (
+    attemptId: string
+  ): Promise<ApiResponse<AttemptDetailApiData>> => {
+    const response = await axiosClient.get<ApiResponse<AttemptDetailApiData>>(
+      `/quizzes/attempts/${attemptId}`
     );
     return response.data;
   }

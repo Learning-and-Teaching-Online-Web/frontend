@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, CheckCircle2, Plus, Sparkles, XCircle } from 'lucide-react';
+import { Award, Eye, Plus, Sparkles } from 'lucide-react';
 import { toast } from 'react-toastify';
 import type { EnrolledCourse, QuizAttempt } from '../../../data/mockStudentData';
 import {
@@ -11,10 +11,12 @@ import {
   type QuizAnswersMap,
   type SubmitQuizAnswerPayload
 } from '../QuizExamView';
+import { QuizResultModal, type QuizResultData } from '../QuizResultModal';
 import {
   quizApi,
   buildEnrichedSubmitResult,
-  type EnrichedSubmitQuizResult,
+  mapAttemptDetailToModalData,
+  mapSubmitResultToModalData,
   type GeneratedQuizData
 } from '../../../services/quizApi';
 import '../../../styles/student/QuizzesTab.css';
@@ -89,7 +91,9 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   const [internalLoading, setInternalLoading] = useState<boolean>(false);
   const [activeQuiz, setActiveQuiz] = useState<GeneratedQuizData | null>(null);
   const [isSubmittingExam, setIsSubmittingExam] = useState<boolean>(false);
-  const [submitResult, setSubmitResult] = useState<EnrichedSubmitQuizResult | null>(null);
+  const [resultModalOpen, setResultModalOpen] = useState<boolean>(false);
+  const [resultModalData, setResultModalData] = useState<QuizResultData | null>(null);
+  const [isLoadingResultDetail, setIsLoadingResultDetail] = useState<boolean>(false);
 
   const effectiveLoading = Boolean(isLoading || internalLoading);
   const buttonState = getQuizGenerateButtonState(effectiveLoading);
@@ -129,7 +133,8 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
       });
 
       if (response.success && response.data) {
-        setSubmitResult(null);
+        setResultModalOpen(false);
+        setResultModalData(null);
         setActiveQuiz(response.data);
         setIsModalOpen(false);
         toast.success(`Đã tạo đề thi "${response.data.title}" thành công!`);
@@ -159,7 +164,8 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
 
       if (response.success && response.data) {
         const enriched = buildEnrichedSubmitResult(response.data, activeQuiz);
-        setSubmitResult(enriched);
+        setResultModalData(mapSubmitResultToModalData(enriched));
+        setResultModalOpen(true);
         setActiveQuiz(null);
         toast.success(
           `Nộp bài thành công! Điểm số: ${enriched.score}/${enriched.total_points}`
@@ -172,6 +178,31 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
       toast.error(extractApiErrorMessage(err, 'Lỗi hệ thống khi nộp bài kiểm tra.'));
     } finally {
       setIsSubmittingExam(false);
+    }
+  };
+
+  const handleViewAttemptDetail = async (attemptId: string): Promise<void> => {
+    if (attemptId.startsWith('attempt-')) {
+      toast.info('Bài thi mô phỏng thử nghiệm không có chi tiết giải thích từ AI.');
+      return;
+    }
+
+    setResultModalOpen(true);
+    setIsLoadingResultDetail(true);
+    setResultModalData(null);
+    try {
+      const response = await quizApi.getAttemptDetail(attemptId);
+      if (response.success && response.data) {
+        setResultModalData(mapAttemptDetailToModalData(response.data));
+      } else {
+        setResultModalOpen(false);
+        toast.error(response.error || 'Không thể tải chi tiết bài kiểm tra.');
+      }
+    } catch (err: unknown) {
+      setResultModalOpen(false);
+      toast.error(extractApiErrorMessage(err, 'Không thể tải chi tiết bài kiểm tra.'));
+    } finally {
+      setIsLoadingResultDetail(false);
     }
   };
 
@@ -193,67 +224,6 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Lưu trữ kết quả đánh giá năng lực của học viên</span>
       </div>
 
-      {/* Latest Exam Result Summary & Explanations [FE-D10] */}
-      {submitResult && (
-        <div className="quiz-result-summary-card" data-testid="quiz-submit-result">
-          <div className="quiz-result-header">
-            <div>
-              <h3 style={{ margin: '0 0 4px 0', fontSize: '17px', color: 'var(--text-dark)' }}>
-                Kết quả: {submitResult.quizTitle}
-              </h3>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                Số câu đúng: <strong>{submitResult.correct_count}/{submitResult.total_questions}</strong>
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={{ fontSize: '20px', fontWeight: 700, color: submitResult.is_passed ? '#16a34a' : '#dc2626' }}>
-                {submitResult.score} / {submitResult.total_points}
-              </span>
-              <span className={submitResult.is_passed ? 'badge-pass' : 'badge-fail'}>
-                {submitResult.is_passed ? 'Đạt' : 'Không đạt'}
-              </span>
-              <button
-                type="button"
-                className="quiz-nav-btn"
-                style={{ padding: '6px 12px', fontSize: '12px' }}
-                onClick={() => setSubmitResult(null)}
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-
-          <div>
-            {submitResult.enrichedDetails.map((detail, idx) => (
-              <div key={detail.question_id} className="quiz-result-item">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--text-dark)' }}>
-                  {detail.is_correct ? (
-                    <CheckCircle2 size={16} color="#16a34a" />
-                  ) : (
-                    <XCircle size={16} color="#dc2626" />
-                  )}
-                  <span>{`Câu ${idx + 1}: ${detail.question_text}`}</span>
-                </div>
-                <div style={{ marginTop: '6px', fontSize: '13px', color: '#334155' }}>
-                  <span>
-                    Bạn chọn: <strong>{detail.selected_option_content || 'Chưa chọn'}</strong>
-                  </span>
-                  {!detail.is_correct && (
-                    <span style={{ marginLeft: '14px', color: '#15803d' }}>
-                      Đáp án đúng: <strong>{detail.correct_option_content}</strong>
-                    </span>
-                  )}
-                </div>
-                <div className="quiz-result-explanation">
-                  <strong>Giải thích:</strong> {detail.explanation}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Table of quiz attempts */}
       <div style={{ overflowX: 'auto' }}>
         <table className="quiz-list-table">
@@ -264,6 +234,7 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
               <th>Điểm số</th>
               <th>Trạng thái</th>
               <th>Ngày hoàn thành</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -278,11 +249,21 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
                   </span>
                 </td>
                 <td>{formatDate(attempt.completedAt)}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn-meeting-link"
+                    style={{ padding: '6px 12px', fontSize: '12px' }}
+                    onClick={() => handleViewAttemptDetail(attempt.attempt_id)}
+                  >
+                    <Eye size={14} /> Xem chi tiết
+                  </button>
+                </td>
               </tr>
             ))}
             {quizAttempts.length === 0 && (
               <tr>
-                <td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Chưa thực hiện bài kiểm tra nào.</td>
+                <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Chưa thực hiện bài kiểm tra nào.</td>
               </tr>
             )}
           </tbody>
@@ -354,6 +335,13 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         onGenerate={handleModalGenerate}
         courses={enrolledCourses}
         isLoading={effectiveLoading}
+      />
+
+      <QuizResultModal
+        isOpen={resultModalOpen}
+        onClose={() => setResultModalOpen(false)}
+        result={resultModalData}
+        isLoading={isLoadingResultDetail}
       />
     </div>
   );
