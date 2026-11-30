@@ -15,7 +15,22 @@ vi.mock('lucide-react', () => ({
   BookOpen: () => null,
   Layers: () => null,
   Hash: () => null,
-  AlertCircle: () => null
+  AlertCircle: () => null,
+  ArrowLeft: () => null,
+  CheckCircle2: () => null,
+  ChevronLeft: () => null,
+  ChevronRight: () => null,
+  Clock: () => null,
+  Send: () => null,
+  XCircle: () => null
+}));
+
+vi.mock('react-toastify', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn()
+  }
 }));
 
 const baseProps: QuizzesTabProps = {

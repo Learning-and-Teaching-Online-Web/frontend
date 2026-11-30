@@ -104,3 +104,39 @@
     transform: rotate(360deg);
   }
 }
+
+.quiz-result-summary-card {
+  margin-bottom: 24px;
+  padding: 22px 24px;
+  border-radius: var(--radius);
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+}
+
+.quiz-result-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-bottom: 14px;
+}
+
+.quiz-result-item {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 10px;
+}
+
+.quiz-result-explanation {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #475569;
+  background: #f1f5f9;
+  padding: 8px 10px;
+  border-radius: 8px;
+}

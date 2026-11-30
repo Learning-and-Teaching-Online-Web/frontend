@@ -1,4 +1,143 @@
 import axiosClient from './axiosClient';
+import type { QuizDifficulty } from '../components/student/GenerateQuizModal';
+import type {
+  ExamQuizData,
+  SubmitQuizAnswerPayload
+} from '../components/student/QuizExamView';
+
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T;
+  error?: string;
+}
+
+export interface GenerateAiQuizPayload {
+  courseId: string;
+  topic: string;
+  difficulty: QuizDifficulty;
+  numQuestions: number;
+  courseTitle?: string;
+}
+
+export interface GeneratedQuizOption {
+  option_id: string;
+  question_id: string;
+  content: string;
+  is_correct: boolean;
+  order_index: number;
+}
+
+export interface GeneratedQuizQuestion {
+  question_id: string;
+  quiz_id: string;
+  question_text: string;
+  question_type?: string;
+  explanation?: string | null;
+  points?: number;
+  order_index: number;
+  options: GeneratedQuizOption[];
+}
+
+export interface GeneratedQuizData extends ExamQuizData {
+  course_id: string;
+  max_attempts: number;
+  passing_score: number | null;
+  status: string;
+  generated_by_ai: boolean;
+  ai_model_version?: string | null;
+  questions: GeneratedQuizQuestion[];
+}
+
+export interface SubmitQuizPayload {
+  answers: SubmitQuizAnswerPayload[];
+  durationSeconds?: number;
+}
+
+export interface QuestionScoringDetail {
+  question_id: string;
+  selected_option_id: string | null;
+  correct_option_id: string;
+  is_correct: boolean;
+  points_earned: number;
+  max_points: number;
+  explanation?: string | null;
+}
+
+export interface SubmittedAttemptRecord {
+  attempt_id: string;
+  student_id: string;
+  quiz_id: string;
+  score: number | string;
+  total_points: number;
+  is_passed: boolean;
+  duration_seconds?: number | null;
+  completed_at?: string | null;
+}
+
+export interface SubmitQuizResult {
+  score: number;
+  total_points: number;
+  correct_count: number;
+  total_questions: number;
+  passing_score: number;
+  is_passed: boolean;
+  details: QuestionScoringDetail[];
+  attempt: SubmittedAttemptRecord;
+}
+
+export interface EnrichedScoringDetail extends QuestionScoringDetail {
+  question_text: string;
+  selected_option_content: string | null;
+  correct_option_content: string;
+  explanation: string;
+}
+
+export interface EnrichedSubmitQuizResult extends SubmitQuizResult {
+  quizTitle: string;
+  enrichedDetails: EnrichedScoringDetail[];
+}
+
+/**
+ * Ghép kết quả chấm điểm từ API nộp bài với nội dung câu hỏi và lời giải thích chi tiết.
+ */
+export function buildEnrichedSubmitResult(
+  submitResult: SubmitQuizResult,
+  quizData?: Pick<GeneratedQuizData, 'title' | 'questions'> | null
+): EnrichedSubmitQuizResult {
+  const questionMap = new Map<string, GeneratedQuizQuestion>();
+  if (quizData) {
+    for (const q of quizData.questions) {
+      questionMap.set(q.question_id, q);
+    }
+  }
+
+  const enrichedDetails: EnrichedScoringDetail[] = submitResult.details.map((detail, idx) => {
+    const matchedQuestion = questionMap.get(detail.question_id);
+    const selectedOpt = matchedQuestion?.options.find(
+      (opt) => opt.option_id === detail.selected_option_id
+    );
+    const correctOpt = matchedQuestion?.options.find(
+      (opt) => opt.option_id === detail.correct_option_id
+    );
+
+    return {
+      ...detail,
+      question_text: matchedQuestion?.question_text || `Câu hỏi ${idx + 1}`,
+      selected_option_content: selectedOpt?.content || null,
+      correct_option_content: correctOpt?.content || detail.correct_option_id,
+      explanation:
+        detail.explanation ||
+        matchedQuestion?.explanation ||
+        'Chưa có giải thích chi tiết cho câu hỏi này.'
+    };
+  });
+
+  return {
+    ...submitResult,
+    quizTitle: quizData?.title || 'Bài kiểm tra AI',
+    enrichedDetails
+  };
+}
 
 export const quizApi = {
   getMyAttempts: async () => {
@@ -15,6 +154,35 @@ export const quizApi = {
   }) => {
     const response = await axiosClient.post('/quizzes/simulate', data);
     return response.data;
+  },
+
+  generateQuiz: async (
+    payload: GenerateAiQuizPayload
+  ): Promise<ApiResponse<GeneratedQuizData>> => {
+    const response = await axiosClient.post<ApiResponse<GeneratedQuizData>>(
+      '/quizzes/generate',
+      payload
+    );
+    return response.data;
+  },
+
+  getQuizById: async (quizId: string): Promise<ApiResponse<ExamQuizData>> => {
+    const response = await axiosClient.get<ApiResponse<ExamQuizData>>(
+      `/quizzes/${quizId}`
+    );
+    return response.data;
+  },
+
+  submitQuiz: async (
+    quizId: string,
+    payload: SubmitQuizPayload
+  ): Promise<ApiResponse<SubmitQuizResult>> => {
+    const response = await axiosClient.post<ApiResponse<SubmitQuizResult>>(
+      `/quizzes/${quizId}/submit`,
+      payload
+    );
+    return response.data;
   }
 };
+
 export default quizApi;

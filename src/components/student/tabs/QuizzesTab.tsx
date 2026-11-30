@@ -1,10 +1,22 @@
 import React, { useState } from 'react';
-import { Award, Plus, Sparkles } from 'lucide-react';
+import { Award, CheckCircle2, Plus, Sparkles, XCircle } from 'lucide-react';
+import { toast } from 'react-toastify';
 import type { EnrolledCourse, QuizAttempt } from '../../../data/mockStudentData';
 import {
   GenerateQuizModal,
   type GenerateQuizFormData
 } from '../GenerateQuizModal';
+import {
+  QuizExamView,
+  type QuizAnswersMap,
+  type SubmitQuizAnswerPayload
+} from '../QuizExamView';
+import {
+  quizApi,
+  buildEnrichedSubmitResult,
+  type EnrichedSubmitQuizResult,
+  type GeneratedQuizData
+} from '../../../services/quizApi';
 import '../../../styles/student/QuizzesTab.css';
 
 export interface QuizzesTabProps {
@@ -14,12 +26,35 @@ export interface QuizzesTabProps {
   isLoading?: boolean;
   enrolledCourses?: EnrolledCourse[];
   onGenerateQuiz?: (data: GenerateQuizFormData) => Promise<void> | void;
+  onRefreshAttempts?: () => Promise<void> | void;
 }
 
 export interface QuizGenerateButtonState {
   isDisabled: boolean;
   showSpinner: boolean;
   label: string;
+}
+
+interface AxiosErrorLike {
+  response?: {
+    data?: {
+      error?: string;
+    };
+  };
+  message?: string;
+}
+
+function extractApiErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === 'object' && err !== null) {
+    const candidate = err as AxiosErrorLike;
+    if (candidate.response?.data?.error) {
+      return candidate.response.data.error;
+    }
+    if (candidate.message) {
+      return candidate.message;
+    }
+  }
+  return fallback;
 }
 
 /**
@@ -47,10 +82,14 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   formatDate,
   isLoading = false,
   enrolledCourses = [],
-  onGenerateQuiz
+  onGenerateQuiz,
+  onRefreshAttempts
 }) => {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [internalLoading, setInternalLoading] = useState<boolean>(false);
+  const [activeQuiz, setActiveQuiz] = useState<GeneratedQuizData | null>(null);
+  const [isSubmittingExam, setIsSubmittingExam] = useState<boolean>(false);
+  const [submitResult, setSubmitResult] = useState<EnrichedSubmitQuizResult | null>(null);
 
   const effectiveLoading = Boolean(isLoading || internalLoading);
   const buttonState = getQuizGenerateButtonState(effectiveLoading);
@@ -61,19 +100,91 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   };
 
   const handleModalGenerate = async (data: GenerateQuizFormData): Promise<void> => {
-    if (!onGenerateQuiz) {
-      setIsModalOpen(false);
+    if (onGenerateQuiz) {
+      setInternalLoading(true);
+      try {
+        await onGenerateQuiz(data);
+        setIsModalOpen(false);
+      } finally {
+        setInternalLoading(false);
+      }
       return;
     }
 
+    const courseId = data.courseId || enrolledCourses[0]?.course_id;
+    if (!courseId) {
+      toast.error('Bạn cần đăng ký ít nhất 1 khóa học để tạo và lưu đề thi AI.');
+      return;
+    }
+
+    const selectedCourse = enrolledCourses.find((c) => c.course_id === courseId);
     setInternalLoading(true);
     try {
-      await onGenerateQuiz(data);
-      setIsModalOpen(false);
+      const response = await quizApi.generateQuiz({
+        courseId,
+        topic: data.topic,
+        difficulty: data.difficulty,
+        numQuestions: data.numQuestions,
+        courseTitle: selectedCourse?.title
+      });
+
+      if (response.success && response.data) {
+        setSubmitResult(null);
+        setActiveQuiz(response.data);
+        setIsModalOpen(false);
+        toast.success(`Đã tạo đề thi "${response.data.title}" thành công!`);
+      } else {
+        toast.error(response.error || 'Không thể sinh đề thi AI lúc này.');
+      }
+    } catch (err: unknown) {
+      toast.error(extractApiErrorMessage(err, 'Đã xảy ra lỗi khi sinh đề thi AI.'));
     } finally {
       setInternalLoading(false);
     }
   };
+
+  const handleExamSubmit = async (
+    answersPayload: SubmitQuizAnswerPayload[],
+    _answersMap: QuizAnswersMap,
+    durationSeconds: number
+  ): Promise<void> => {
+    if (!activeQuiz) return;
+
+    setIsSubmittingExam(true);
+    try {
+      const response = await quizApi.submitQuiz(activeQuiz.quiz_id, {
+        answers: answersPayload,
+        durationSeconds
+      });
+
+      if (response.success && response.data) {
+        const enriched = buildEnrichedSubmitResult(response.data, activeQuiz);
+        setSubmitResult(enriched);
+        setActiveQuiz(null);
+        toast.success(
+          `Nộp bài thành công! Điểm số: ${enriched.score}/${enriched.total_points}`
+        );
+        await onRefreshAttempts?.();
+      } else {
+        toast.error(response.error || 'Không thể nộp bài kiểm tra.');
+      }
+    } catch (err: unknown) {
+      toast.error(extractApiErrorMessage(err, 'Lỗi hệ thống khi nộp bài kiểm tra.'));
+    } finally {
+      setIsSubmittingExam(false);
+    }
+  };
+
+  if (activeQuiz) {
+    return (
+      <QuizExamView
+        quiz={activeQuiz}
+        isSubmitting={isSubmittingExam}
+        onSubmit={handleExamSubmit}
+        onExit={() => setActiveQuiz(null)}
+      />
+    );
+  }
 
   return (
     <div>
@@ -81,6 +192,67 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         <h2>Kết quả bài trắc nghiệm</h2>
         <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Lưu trữ kết quả đánh giá năng lực của học viên</span>
       </div>
+
+      {/* Latest Exam Result Summary & Explanations [FE-D10] */}
+      {submitResult && (
+        <div className="quiz-result-summary-card" data-testid="quiz-submit-result">
+          <div className="quiz-result-header">
+            <div>
+              <h3 style={{ margin: '0 0 4px 0', fontSize: '17px', color: 'var(--text-dark)' }}>
+                Kết quả: {submitResult.quizTitle}
+              </h3>
+              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                Số câu đúng: <strong>{submitResult.correct_count}/{submitResult.total_questions}</strong>
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span style={{ fontSize: '20px', fontWeight: 700, color: submitResult.is_passed ? '#16a34a' : '#dc2626' }}>
+                {submitResult.score} / {submitResult.total_points}
+              </span>
+              <span className={submitResult.is_passed ? 'badge-pass' : 'badge-fail'}>
+                {submitResult.is_passed ? 'Đạt' : 'Không đạt'}
+              </span>
+              <button
+                type="button"
+                className="quiz-nav-btn"
+                style={{ padding: '6px 12px', fontSize: '12px' }}
+                onClick={() => setSubmitResult(null)}
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+
+          <div>
+            {submitResult.enrichedDetails.map((detail, idx) => (
+              <div key={detail.question_id} className="quiz-result-item">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: 'var(--text-dark)' }}>
+                  {detail.is_correct ? (
+                    <CheckCircle2 size={16} color="#16a34a" />
+                  ) : (
+                    <XCircle size={16} color="#dc2626" />
+                  )}
+                  <span>{`Câu ${idx + 1}: ${detail.question_text}`}</span>
+                </div>
+                <div style={{ marginTop: '6px', fontSize: '13px', color: '#334155' }}>
+                  <span>
+                    Bạn chọn: <strong>{detail.selected_option_content || 'Chưa chọn'}</strong>
+                  </span>
+                  {!detail.is_correct && (
+                    <span style={{ marginLeft: '14px', color: '#15803d' }}>
+                      Đáp án đúng: <strong>{detail.correct_option_content}</strong>
+                    </span>
+                  )}
+                </div>
+                <div className="quiz-result-explanation">
+                  <strong>Giải thích:</strong> {detail.explanation}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Table of quiz attempts */}
       <div style={{ overflowX: 'auto' }}>
