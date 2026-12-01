@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Award, Eye, Plus, Sparkles } from 'lucide-react';
 import { toast } from 'react-toastify';
 import type { EnrolledCourse, QuizAttempt } from '../../../data/mockStudentData';
@@ -21,6 +21,12 @@ import {
 } from '../../../services/quizApi';
 import '../../../styles/student/QuizzesTab.css';
 
+export interface QuizPrefillContext {
+  courseId?: string;
+  lessonId?: string;
+  topic?: string;
+}
+
 export interface QuizzesTabProps {
   quizAttempts: QuizAttempt[];
   handleSimulateQuiz: (quizTitle: string, courseTitle: string) => void;
@@ -29,6 +35,8 @@ export interface QuizzesTabProps {
   enrolledCourses?: EnrolledCourse[];
   onGenerateQuiz?: (data: GenerateQuizFormData) => Promise<void> | void;
   onRefreshAttempts?: () => Promise<void> | void;
+  prefillQuiz?: QuizPrefillContext | null;
+  onConsumePrefill?: () => void;
 }
 
 export interface QuizGenerateButtonState {
@@ -85,9 +93,17 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   isLoading = false,
   enrolledCourses = [],
   onGenerateQuiz,
-  onRefreshAttempts
+  onRefreshAttempts,
+  prefillQuiz = null,
+  onConsumePrefill
 }) => {
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const hasInitialPrefill = Boolean(
+    prefillQuiz?.lessonId || prefillQuiz?.topic || prefillQuiz?.courseId
+  );
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(hasInitialPrefill);
+  const [activePrefill, setActivePrefill] = useState<QuizPrefillContext | null>(
+    hasInitialPrefill ? prefillQuiz : null
+  );
   const [internalLoading, setInternalLoading] = useState<boolean>(false);
   const [activeQuiz, setActiveQuiz] = useState<GeneratedQuizData | null>(null);
   const [isSubmittingExam, setIsSubmittingExam] = useState<boolean>(false);
@@ -95,12 +111,26 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   const [resultModalData, setResultModalData] = useState<QuizResultData | null>(null);
   const [isLoadingResultDetail, setIsLoadingResultDetail] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (prefillQuiz?.lessonId || prefillQuiz?.topic || prefillQuiz?.courseId) {
+      setActivePrefill(prefillQuiz);
+      setIsModalOpen(true);
+    }
+  }, [prefillQuiz?.courseId, prefillQuiz?.lessonId, prefillQuiz?.topic, prefillQuiz]);
+
   const effectiveLoading = Boolean(isLoading || internalLoading);
   const buttonState = getQuizGenerateButtonState(effectiveLoading);
 
   const handleOpenModal = (): void => {
     if (effectiveLoading) return;
+    setActivePrefill(null);
     setIsModalOpen(true);
+  };
+
+  const handleCloseModal = (): void => {
+    setIsModalOpen(false);
+    setActivePrefill(null);
+    onConsumePrefill?.();
   };
 
   const handleModalGenerate = async (data: GenerateQuizFormData): Promise<void> => {
@@ -109,6 +139,8 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
       try {
         await onGenerateQuiz(data);
         setIsModalOpen(false);
+        setActivePrefill(null);
+        onConsumePrefill?.();
       } finally {
         setInternalLoading(false);
       }
@@ -126,6 +158,7 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
     try {
       const response = await quizApi.generateQuiz({
         courseId,
+        ...(data.lessonId ? { lessonId: data.lessonId } : {}),
         topic: data.topic,
         difficulty: data.difficulty,
         numQuestions: data.numQuestions,
@@ -137,6 +170,8 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         setResultModalData(null);
         setActiveQuiz(response.data);
         setIsModalOpen(false);
+        setActivePrefill(null);
+        onConsumePrefill?.();
         toast.success(`Đã tạo đề thi "${response.data.title}" thành công!`);
       } else {
         toast.error(response.error || 'Không thể sinh đề thi AI lúc này.');
@@ -331,10 +366,14 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
 
       <GenerateQuizModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={handleCloseModal}
         onGenerate={handleModalGenerate}
         courses={enrolledCourses}
         isLoading={effectiveLoading}
+        initialTopic={activePrefill?.topic || ''}
+        initialCourseId={activePrefill?.courseId || ''}
+        initialLessonId={activePrefill?.lessonId || ''}
+        initialLessonTitle={activePrefill?.topic || ''}
       />
 
       <QuizResultModal

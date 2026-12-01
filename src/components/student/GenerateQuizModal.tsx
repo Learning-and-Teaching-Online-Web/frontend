@@ -9,6 +9,7 @@ export interface GenerateQuizFormData {
   difficulty: QuizDifficulty;
   numQuestions: number;
   courseId?: string;
+  lessonId?: string;
 }
 
 export interface GenerateQuizValidationResult {
@@ -23,6 +24,9 @@ interface GenerateQuizModalProps {
   courses?: EnrolledCourse[];
   isLoading?: boolean;
   initialTopic?: string;
+  initialCourseId?: string;
+  initialLessonId?: string;
+  initialLessonTitle?: string;
 }
 
 const VALID_DIFFICULTIES: QuizDifficulty[] = ['easy', 'medium', 'hard'];
@@ -77,12 +81,16 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
   onGenerate,
   courses = [],
   isLoading = false,
-  initialTopic = ''
+  initialTopic = '',
+  initialCourseId = '',
+  initialLessonId = '',
+  initialLessonTitle = ''
 }) => {
   const [topic, setTopic] = useState<string>(initialTopic);
   const [difficulty, setDifficulty] = useState<QuizDifficulty>('medium');
   const [numQuestions, setNumQuestions] = useState<number>(5);
-  const [courseId, setCourseId] = useState<string>(courses[0]?.course_id || '');
+  const [courseId, setCourseId] = useState<string>(initialCourseId || courses[0]?.course_id || '');
+  const [lessonId, setLessonId] = useState<string>(initialLessonId);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -91,19 +99,23 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
       setTopic(initialTopic);
       setDifficulty('medium');
       setNumQuestions(5);
-      setCourseId((prev) => prev || courses[0]?.course_id || '');
+      setCourseId((prev) => initialCourseId || prev || courses[0]?.course_id || '');
+      setLessonId(initialLessonId);
       setErrorMsg('');
     }
-  }, [isOpen, initialTopic, courses]);
+  }, [isOpen, initialTopic, initialCourseId, initialLessonId, courses]);
 
   if (!isOpen) return null;
 
   const effectiveLoading = isLoading || submitting;
+  const activeLessonId =
+    lessonId && (!initialCourseId || courseId === initialCourseId) ? lessonId : undefined;
   const formData: GenerateQuizFormData = {
     topic: topic.trim(),
     difficulty,
     numQuestions,
-    courseId: courseId || undefined
+    courseId: courseId || undefined,
+    ...(activeLessonId ? { lessonId: activeLessonId } : {})
   };
   const canSubmit = isGenerateQuizSubmitEnabled(formData, effectiveLoading);
 
@@ -215,8 +227,28 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit}>
+          {/* Lesson AI Summary Context Banner [FE-SUM-02] */}
+          {activeLessonId && (
+            <div
+              data-testid="lesson-quiz-context-banner"
+              style={{
+                marginBottom: '16px',
+                padding: '10px 14px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(99, 102, 241, 0.16)',
+                border: '1px solid rgba(129, 140, 248, 0.45)',
+                color: '#e0e7ff',
+                fontSize: '13px',
+                lineHeight: 1.5
+              }}
+            >
+              ✨ Câu hỏi trắc nghiệm sẽ được tạo bám sát <strong>Tóm tắt AI</strong> của bài học:{' '}
+              <strong>{initialLessonTitle || topic || 'Bài giảng đã chọn'}</strong>
+            </div>
+          )}
+
           {/* Optional Course Selection */}
-          {courses.length > 0 && (
+          {(courses.length > 0 || initialCourseId) && (
             <div style={{ marginBottom: '18px' }}>
               <label
                 style={{
@@ -235,7 +267,13 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
               <select
                 data-testid="select-quiz-course"
                 value={courseId}
-                onChange={(e) => setCourseId(e.target.value)}
+                onChange={(e) => {
+                  const nextCourseId = e.target.value;
+                  setCourseId(nextCourseId);
+                  if (initialCourseId && nextCourseId !== initialCourseId) {
+                    setLessonId('');
+                  }
+                }}
                 style={{
                   width: '100%',
                   backgroundColor: 'rgba(15, 23, 42, 0.6)',
@@ -252,6 +290,11 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
                     {c.title}
                   </option>
                 ))}
+                {initialCourseId && !courses.some((c) => c.course_id === initialCourseId) && (
+                  <option value={initialCourseId} style={{ background: '#1e293b' }}>
+                    {initialTopic ? `Khóa học của bài: ${initialTopic}` : 'Khóa học hiện tại'}
+                  </option>
+                )}
               </select>
             </div>
           )}
