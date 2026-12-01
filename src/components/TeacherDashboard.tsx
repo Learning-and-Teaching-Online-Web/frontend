@@ -63,12 +63,28 @@ const TeacherDashboard: React.FC = () => {
     newLessonTitle, setNewLessonTitle,
     newLessonUrl, setNewLessonUrl,
     newLessonDesc, setNewLessonDesc,
+    newLessonAutoSummarize, setNewLessonAutoSummarize,
+    newLessonTempFile, setNewLessonTempFile,
+    isSubmittingLesson,
     editingLesson,
     handleEditLesson,
     cancelEditLesson,
     openLessonsModal,
     handleAddLessonSubmit,
     handleDeleteLesson,
+    activeSummaryLesson,
+    isLoadingSummary,
+    isSavingSummary,
+    regeneratingLessonId,
+    summaryOverviewDraft, setSummaryOverviewDraft,
+    summaryKeyPointsDraft, setSummaryKeyPointsDraft,
+    summaryKeywordsDraft, setSummaryKeywordsDraft,
+    summaryTranscriptDraft, setSummaryTranscriptDraft,
+    summaryRegenerateFile, setSummaryRegenerateFile,
+    handleOpenLessonSummary,
+    handleCloseLessonSummary,
+    handleRegenerateLessonSummary,
+    handleSaveLessonSummary,
     // Document Management Actions
     isDocumentModalOpen, setIsDocumentModalOpen,
     courseDocuments,
@@ -1023,6 +1039,7 @@ const TeacherDashboard: React.FC = () => {
         isOpen={isLessonModalOpen}
         onClose={() => {
           cancelEditLesson();
+          handleCloseLessonSummary();
           setIsLessonModalOpen(false);
         }}
         selectedCourse={selectedCourseForLessons}
@@ -1033,11 +1050,34 @@ const TeacherDashboard: React.FC = () => {
         setNewLessonUrl={setNewLessonUrl}
         newLessonDesc={newLessonDesc}
         setNewLessonDesc={setNewLessonDesc}
+        newLessonAutoSummarize={newLessonAutoSummarize}
+        setNewLessonAutoSummarize={setNewLessonAutoSummarize}
+        newLessonTempFile={newLessonTempFile}
+        setNewLessonTempFile={setNewLessonTempFile}
+        isSubmittingLesson={isSubmittingLesson}
         editingLesson={editingLesson}
         onEditLesson={handleEditLesson}
         onCancelEdit={cancelEditLesson}
         handleAddLessonSubmit={handleAddLessonSubmit}
         handleDeleteLesson={handleDeleteLesson}
+        activeSummaryLesson={activeSummaryLesson}
+        isLoadingSummary={isLoadingSummary}
+        isSavingSummary={isSavingSummary}
+        regeneratingLessonId={regeneratingLessonId}
+        summaryOverviewDraft={summaryOverviewDraft}
+        setSummaryOverviewDraft={setSummaryOverviewDraft}
+        summaryKeyPointsDraft={summaryKeyPointsDraft}
+        setSummaryKeyPointsDraft={setSummaryKeyPointsDraft}
+        summaryKeywordsDraft={summaryKeywordsDraft}
+        setSummaryKeywordsDraft={setSummaryKeywordsDraft}
+        summaryTranscriptDraft={summaryTranscriptDraft}
+        setSummaryTranscriptDraft={setSummaryTranscriptDraft}
+        summaryRegenerateFile={summaryRegenerateFile}
+        setSummaryRegenerateFile={setSummaryRegenerateFile}
+        onOpenLessonSummary={handleOpenLessonSummary}
+        onCloseLessonSummary={handleCloseLessonSummary}
+        onRegenerateLessonSummary={handleRegenerateLessonSummary}
+        onSaveLessonSummary={handleSaveLessonSummary}
       />
 
       {/* MODAL 6: DOCUMENT MANAGEMENT (ONLINE) */}

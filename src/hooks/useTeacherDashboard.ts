@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import tutorApi from '../services/tutorApi';
@@ -7,6 +7,20 @@ import { blogApi, type CreateArticlePayload } from '../services/blogApi';
 import { authApi } from '../services/authApi';
 import authStorage from '../utils/authStorage';
 import axiosClient from '../services/axiosClient';
+import type { CourseLessonItem } from '../types/lessonSummary.types';
+
+export function hasProcessingLessonSummary(lessons: CourseLessonItem[]): boolean {
+  return lessons.some((lesson) => lesson.summary_status === 'processing');
+}
+
+function getApiErrorMessage(err: unknown, fallback: string): string {
+  if (typeof err === 'object' && err !== null) {
+    const candidate = err as { response?: { data?: { error?: string } }; message?: string };
+    if (candidate.response?.data?.error) return candidate.response.data.error;
+    if (candidate.message) return candidate.message;
+  }
+  return fallback;
+}
 
 export interface DashboardStats {
   totalCourses: number;
@@ -84,11 +98,25 @@ export const useTeacherDashboard = () => {
   // Form & Modal States - Course Lessons
   const [isLessonModalOpen, setIsLessonModalOpen] = useState(false);
   const [selectedCourseForLessons, setSelectedCourseForLessons] = useState<any | null>(null);
-  const [courseLessons, setCourseLessons] = useState<any[]>([]);
+  const [courseLessons, setCourseLessons] = useState<CourseLessonItem[]>([]);
   const [newLessonTitle, setNewLessonTitle] = useState('');
   const [newLessonUrl, setNewLessonUrl] = useState('');
   const [newLessonDesc, setNewLessonDesc] = useState('');
-  const [editingLesson, setEditingLesson] = useState<any | null>(null);
+  const [newLessonAutoSummarize, setNewLessonAutoSummarize] = useState<boolean>(true);
+  const [newLessonTempFile, setNewLessonTempFile] = useState<File | null>(null);
+  const [isSubmittingLesson, setIsSubmittingLesson] = useState<boolean>(false);
+  const [editingLesson, setEditingLesson] = useState<CourseLessonItem | null>(null);
+
+  // Lesson AI Summary Editor States [FE-SUM-01]
+  const [activeSummaryLesson, setActiveSummaryLesson] = useState<CourseLessonItem | null>(null);
+  const [isLoadingSummary, setIsLoadingSummary] = useState<boolean>(false);
+  const [isSavingSummary, setIsSavingSummary] = useState<boolean>(false);
+  const [regeneratingLessonId, setRegeneratingLessonId] = useState<string | null>(null);
+  const [summaryOverviewDraft, setSummaryOverviewDraft] = useState<string>('');
+  const [summaryKeyPointsDraft, setSummaryKeyPointsDraft] = useState<string>('');
+  const [summaryKeywordsDraft, setSummaryKeywordsDraft] = useState<string>('');
+  const [summaryTranscriptDraft, setSummaryTranscriptDraft] = useState<string>('');
+  const [summaryRegenerateFile, setSummaryRegenerateFile] = useState<File | null>(null);
 
   // Modal 6: Document Management (For Online Courses)
   const [isDocumentModalOpen, setIsDocumentModalOpen] = useState(false);
@@ -814,6 +842,83 @@ export const useTeacherDashboard = () => {
     }
   };
 
+  const loadLessonSummaryIntoEditor = useCallback(
+    async (courseId: string, lesson: CourseLessonItem) => {
+      setActiveSummaryLesson(lesson);
+      setSummaryRegenerateFile(null);
+      setIsLoadingSummary(true);
+      try {
+        const res = await courseApi.getLessonSummary(courseId, lesson.lesson_id);
+        if (res.success && res.data) {
+          const detail = res.data;
+          setActiveSummaryLesson((prev) =>
+            prev && prev.lesson_id === lesson.lesson_id
+              ? {
+                  ...prev,
+                  summary_status: detail.summary_status,
+                  has_ai_summary: detail.has_ai_summary,
+                  summary_error: detail.summary_error
+                }
+              : prev
+          );
+          setSummaryOverviewDraft(detail.ai_summary?.overview || '');
+          setSummaryKeyPointsDraft((detail.ai_summary?.key_points || []).join('\n'));
+          setSummaryKeywordsDraft((detail.ai_summary?.keywords || []).join(', '));
+          setSummaryTranscriptDraft(detail.transcript || '');
+        } else {
+          toast.error(res.error || 'Không thể tải nội dung tóm tắt bài học.');
+        }
+      } catch (err: unknown) {
+        toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi tải tóm tắt AI của bài học.'));
+      } finally {
+        setIsLoadingSummary(false);
+      }
+    },
+    []
+  );
+
+  // Tự động poll mỗi 5s khi modal mở và có bài giảng đang ở trạng thái processing [FE-SUM-01]
+  useEffect(() => {
+    const activeCourseId = selectedCourseForLessons?.course_id as string | undefined;
+    if (!isLessonModalOpen || !activeCourseId || !hasProcessingLessonSummary(courseLessons)) {
+      return;
+    }
+
+    const intervalId = window.setInterval(async () => {
+      try {
+        const detailRes = await courseApi.getDetail(activeCourseId);
+        if (detailRes && detailRes.success && detailRes.data) {
+          const refreshedLessons = (detailRes.data.lessons || []) as CourseLessonItem[];
+          setCourseLessons(refreshedLessons);
+
+          if (activeSummaryLesson) {
+            const matched = refreshedLessons.find(
+              (item) => item.lesson_id === activeSummaryLesson.lesson_id
+            );
+            if (matched && matched.summary_status !== activeSummaryLesson.summary_status) {
+              setActiveSummaryLesson(matched);
+              if (matched.summary_status === 'completed') {
+                void loadLessonSummaryIntoEditor(activeCourseId, matched);
+              }
+            }
+          }
+        }
+      } catch {
+        // Bỏ qua lỗi poll nền tạm thời
+      }
+    }, 5000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [
+    isLessonModalOpen,
+    selectedCourseForLessons?.course_id,
+    courseLessons,
+    activeSummaryLesson,
+    loadLessonSummaryIntoEditor
+  ]);
+
   // Lesson Management Handlers (CourseLesson video lectures)
   const openLessonsModal = async (course: any) => {
     setSelectedCourseForLessons(course);
@@ -821,24 +926,30 @@ export const useTeacherDashboard = () => {
     setNewLessonTitle('');
     setNewLessonUrl('');
     setNewLessonDesc('');
+    setNewLessonAutoSummarize(true);
+    setNewLessonTempFile(null);
+    setActiveSummaryLesson(null);
+    setSummaryRegenerateFile(null);
     setIsLessonModalOpen(true);
     try {
       const detailRes = await courseApi.getDetail(course.course_id);
       if (detailRes && detailRes.success && detailRes.data) {
-        setCourseLessons(detailRes.data.lessons || []);
+        setCourseLessons((detailRes.data.lessons || []) as CourseLessonItem[]);
       } else {
-        setCourseLessons(course.lessons || []);
+        setCourseLessons((course.lessons || []) as CourseLessonItem[]);
       }
-    } catch (err) {
-      setCourseLessons(course.lessons || []);
+    } catch {
+      setCourseLessons((course.lessons || []) as CourseLessonItem[]);
     }
   };
 
-  const handleEditLesson = (lesson: any) => {
+  const handleEditLesson = (lesson: CourseLessonItem) => {
     setEditingLesson(lesson);
     setNewLessonTitle(lesson.title || '');
     setNewLessonUrl(lesson.video_url || '');
     setNewLessonDesc(lesson.description || '');
+    setNewLessonAutoSummarize(true);
+    setNewLessonTempFile(null);
   };
 
   const cancelEditLesson = () => {
@@ -846,6 +957,123 @@ export const useTeacherDashboard = () => {
     setNewLessonTitle('');
     setNewLessonUrl('');
     setNewLessonDesc('');
+    setNewLessonAutoSummarize(true);
+    setNewLessonTempFile(null);
+  };
+
+  const handleOpenLessonSummary = async (lesson: CourseLessonItem) => {
+    if (!selectedCourseForLessons?.course_id) return;
+    await loadLessonSummaryIntoEditor(selectedCourseForLessons.course_id, lesson);
+  };
+
+  const handleCloseLessonSummary = () => {
+    setActiveSummaryLesson(null);
+    setSummaryOverviewDraft('');
+    setSummaryKeyPointsDraft('');
+    setSummaryKeywordsDraft('');
+    setSummaryTranscriptDraft('');
+    setSummaryRegenerateFile(null);
+  };
+
+  const handleRegenerateLessonSummary = async (
+    lesson: CourseLessonItem,
+    customFile?: File | null
+  ) => {
+    const courseId = selectedCourseForLessons?.course_id as string | undefined;
+    if (!courseId) return;
+
+    setRegeneratingLessonId(lesson.lesson_id);
+    try {
+      const res = await courseApi.summarizeLesson(courseId, lesson.lesson_id, {
+        video_url: lesson.video_url,
+        file: customFile ?? null
+      });
+      if (res.success) {
+        toast.info('Đã gửi yêu cầu tạo tóm tắt AI! Kết quả sẽ tự động cập nhật sau giây lát.');
+        setCourseLessons((prev) =>
+          prev.map((item) =>
+            item.lesson_id === lesson.lesson_id
+              ? { ...item, summary_status: 'processing', summary_error: null }
+              : item
+          )
+        );
+        if (activeSummaryLesson?.lesson_id === lesson.lesson_id) {
+          setActiveSummaryLesson((prev) =>
+            prev ? { ...prev, summary_status: 'processing', summary_error: null } : null
+          );
+          setSummaryRegenerateFile(null);
+        }
+      } else {
+        toast.error(res.error || 'Không thể kích hoạt tạo tóm tắt AI.');
+      }
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi yêu cầu tạo tóm tắt AI.'));
+    } finally {
+      setRegeneratingLessonId(null);
+    }
+  };
+
+  const handleSaveLessonSummary = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const courseId = selectedCourseForLessons?.course_id as string | undefined;
+    if (!courseId || !activeSummaryLesson) return;
+
+    if (!summaryOverviewDraft.trim()) {
+      toast.error('Nội dung tóm tắt tổng quan không được để trống.');
+      return;
+    }
+
+    const keyPoints = summaryKeyPointsDraft
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const keywords = summaryKeywordsDraft
+      .split(',')
+      .map((kw) => kw.trim())
+      .filter(Boolean);
+
+    setIsSavingSummary(true);
+    try {
+      const res = await courseApi.updateLessonSummary(courseId, activeSummaryLesson.lesson_id, {
+        overview: summaryOverviewDraft.trim(),
+        key_points: keyPoints,
+        keywords,
+        transcript: summaryTranscriptDraft.trim() || null
+      });
+      if (res.success && res.data) {
+        toast.success('Đã lưu chỉnh sửa tóm tắt bài học!');
+        const saved = res.data;
+        setCourseLessons((prev) =>
+          prev.map((item) =>
+            item.lesson_id === saved.lesson_id
+              ? {
+                  ...item,
+                  summary_status: saved.summary_status,
+                  has_ai_summary: saved.has_ai_summary,
+                  summary_error: null,
+                  summary_updated_at: saved.summary_updated_at
+                }
+              : item
+          )
+        );
+        setActiveSummaryLesson((prev) =>
+          prev
+            ? {
+                ...prev,
+                summary_status: saved.summary_status,
+                has_ai_summary: saved.has_ai_summary,
+                summary_error: null
+              }
+            : null
+        );
+      } else {
+        toast.error(res.error || 'Lưu tóm tắt bài học thất bại.');
+      }
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu tóm tắt bài học.'));
+    } finally {
+      setIsSavingSummary(false);
+    }
   };
 
   const handleAddLessonSubmit = async (e: React.FormEvent) => {
@@ -856,39 +1084,53 @@ export const useTeacherDashboard = () => {
       return;
     }
 
+    setIsSubmittingLesson(true);
     try {
-      let res;
-      if (editingLesson) {
-        res = await courseApi.updateLesson(selectedCourseForLessons.course_id, editingLesson.lesson_id, {
-          title: newLessonTitle.trim(),
-          video_url: newLessonUrl.trim(),
-          description: newLessonDesc.trim() || undefined
-        });
-      } else {
-        res = await courseApi.addLesson(selectedCourseForLessons.course_id, {
-          title: newLessonTitle.trim(),
-          video_url: newLessonUrl.trim(),
-          description: newLessonDesc.trim() || undefined
-        });
-      }
+      const res = editingLesson
+        ? await courseApi.updateLesson(selectedCourseForLessons.course_id, editingLesson.lesson_id, {
+            title: newLessonTitle.trim(),
+            video_url: newLessonUrl.trim(),
+            description: newLessonDesc.trim() || undefined,
+            auto_summarize: newLessonAutoSummarize,
+            file: newLessonTempFile
+          })
+        : await courseApi.addLesson(selectedCourseForLessons.course_id, {
+            title: newLessonTitle.trim(),
+            video_url: newLessonUrl.trim(),
+            description: newLessonDesc.trim() || undefined,
+            auto_summarize: newLessonAutoSummarize,
+            file: newLessonTempFile
+          });
 
       if (res && res.success) {
-        toast.success(editingLesson ? 'Cập nhật bài giảng video thành công!' : 'Đăng bài giảng video mới thành công!');
+        toast.success(
+          newLessonAutoSummarize
+            ? editingLesson
+              ? 'Cập nhật bài giảng thành công! AI đang tóm tắt lại nội dung...'
+              : 'Đăng bài giảng thành công! AI đang tóm tắt nội dung ở nền...'
+            : editingLesson
+              ? 'Cập nhật bài giảng video thành công!'
+              : 'Đăng bài giảng video mới thành công!'
+        );
         setEditingLesson(null);
         setNewLessonTitle('');
         setNewLessonUrl('');
         setNewLessonDesc('');
+        setNewLessonAutoSummarize(true);
+        setNewLessonTempFile(null);
         // Refresh lessons list
         const detailRes = await courseApi.getDetail(selectedCourseForLessons.course_id);
         if (detailRes && detailRes.success && detailRes.data) {
-          setCourseLessons(detailRes.data.lessons || []);
+          setCourseLessons((detailRes.data.lessons || []) as CourseLessonItem[]);
         }
         loadDashboardData();
       } else {
         toast.error(res?.error || (editingLesson ? 'Không thể cập nhật bài giảng.' : 'Không thể tạo bài giảng.'));
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu bài giảng video.');
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu bài giảng video.'));
+    } finally {
+      setIsSubmittingLesson(false);
     }
   };
 
@@ -899,16 +1141,19 @@ export const useTeacherDashboard = () => {
       const res = await courseApi.deleteLesson(selectedCourseForLessons.course_id, lessonId);
       if (res && res.success) {
         toast.success('Xóa bài giảng video thành công!');
-        setCourseLessons(prev => prev.filter(l => l.lesson_id !== lessonId));
+        setCourseLessons((prev) => prev.filter((l) => l.lesson_id !== lessonId));
         if (editingLesson && editingLesson.lesson_id === lessonId) {
           cancelEditLesson();
+        }
+        if (activeSummaryLesson && activeSummaryLesson.lesson_id === lessonId) {
+          handleCloseLessonSummary();
         }
         loadDashboardData();
       } else {
         toast.error(res?.error || 'Xóa bài giảng thất bại.');
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi xóa bài giảng.');
+    } catch (err: unknown) {
+      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi xóa bài giảng.'));
     }
   };
 
@@ -996,12 +1241,28 @@ export const useTeacherDashboard = () => {
     newLessonTitle, setNewLessonTitle,
     newLessonUrl, setNewLessonUrl,
     newLessonDesc, setNewLessonDesc,
+    newLessonAutoSummarize, setNewLessonAutoSummarize,
+    newLessonTempFile, setNewLessonTempFile,
+    isSubmittingLesson,
     editingLesson,
     openLessonsModal,
     handleEditLesson,
     cancelEditLesson,
     handleAddLessonSubmit,
     handleDeleteLesson,
+    activeSummaryLesson,
+    isLoadingSummary,
+    isSavingSummary,
+    regeneratingLessonId,
+    summaryOverviewDraft, setSummaryOverviewDraft,
+    summaryKeyPointsDraft, setSummaryKeyPointsDraft,
+    summaryKeywordsDraft, setSummaryKeywordsDraft,
+    summaryTranscriptDraft, setSummaryTranscriptDraft,
+    summaryRegenerateFile, setSummaryRegenerateFile,
+    handleOpenLessonSummary,
+    handleCloseLessonSummary,
+    handleRegenerateLessonSummary,
+    handleSaveLessonSummary,
     // Document Management
     isDocumentModalOpen, setIsDocumentModalOpen,
     courseDocuments, setCourseDocuments,

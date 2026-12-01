@@ -1,4 +1,37 @@
 import axiosClient from './axiosClient';
+import type {
+  CourseLessonItem,
+  LessonSummaryApiResponse,
+  LessonSummaryDetailData,
+  UpdateLessonSummaryRequest
+} from '../types/lessonSummary.types';
+
+export interface LessonUpsertPayload {
+  title?: string;
+  video_url?: string;
+  description?: string;
+  order_index?: number;
+  auto_summarize?: boolean;
+  file?: File | null;
+}
+
+function buildLessonFormPayload(data: LessonUpsertPayload): FormData | Omit<LessonUpsertPayload, 'file'> {
+  if (!data.file) {
+    const { file: _ignoredFile, ...jsonBody } = data;
+    return jsonBody;
+  }
+
+  const formData = new FormData();
+  if (data.title !== undefined) formData.append('title', data.title);
+  if (data.video_url !== undefined) formData.append('video_url', data.video_url);
+  if (data.description !== undefined) formData.append('description', data.description);
+  if (data.order_index !== undefined) formData.append('order_index', String(data.order_index));
+  if (data.auto_summarize !== undefined) {
+    formData.append('auto_summarize', String(data.auto_summarize));
+  }
+  formData.append('file', data.file);
+  return formData;
+}
 
 export const mapBackendCourseToFrontend = (beCourse: any) => {
   const isFree = Number(beCourse.price) === 0;
@@ -39,6 +72,10 @@ export const mapBackendCourseToFrontend = (beCourse: any) => {
       description: lesson.description || '',
       type: 'video',
       url: lesson.video_url || '',
+      summary_status: lesson.summary_status || 'none',
+      has_ai_summary: Boolean(lesson.has_ai_summary),
+      summary_error: lesson.summary_error || null,
+      summary_updated_at: lesson.summary_updated_at || null,
       createdAt: lesson.created_at
     })),
     tutor_id: beCourse.tutor_id || '',
@@ -77,18 +114,76 @@ export const courseApi = {
   },
 
   // Course Video Lessons (CourseLesson)
-  addLesson: async (courseId: string, data: { title: string; video_url: string; description?: string; order_index?: number }) => {
-    const response = await axiosClient.post(`/courses/${courseId}/lessons`, data);
+  addLesson: async (
+    courseId: string,
+    data: LessonUpsertPayload & { title: string; video_url: string }
+  ): Promise<LessonSummaryApiResponse<CourseLessonItem>> => {
+    const body = buildLessonFormPayload(data);
+    const response = await axiosClient.post(`/courses/${courseId}/lessons`, body, {
+      headers: body instanceof FormData ? { 'Content-Type': 'multipart/form-data' } : undefined
+    });
     return response.data;
   },
 
-  updateLesson: async (courseId: string, lessonId: string, data: { title?: string; video_url?: string; description?: string; order_index?: number }) => {
-    const response = await axiosClient.patch(`/courses/${courseId}/lessons/${lessonId}`, data);
+  updateLesson: async (
+    courseId: string,
+    lessonId: string,
+    data: LessonUpsertPayload
+  ): Promise<LessonSummaryApiResponse<CourseLessonItem>> => {
+    const body = buildLessonFormPayload(data);
+    const response = await axiosClient.patch(`/courses/${courseId}/lessons/${lessonId}`, body, {
+      headers: body instanceof FormData ? { 'Content-Type': 'multipart/form-data' } : undefined
+    });
     return response.data;
   },
 
   deleteLesson: async (courseId: string, lessonId: string) => {
     const response = await axiosClient.delete(`/courses/${courseId}/lessons/${lessonId}`);
+    return response.data;
+  },
+
+  getLessonSummary: async (
+    courseId: string,
+    lessonId: string
+  ): Promise<LessonSummaryApiResponse<LessonSummaryDetailData>> => {
+    const response = await axiosClient.get(`/courses/${courseId}/lessons/${lessonId}/summary`);
+    return response.data;
+  },
+
+  summarizeLesson: async (
+    courseId: string,
+    lessonId: string,
+    options?: { video_url?: string; file?: File | null }
+  ): Promise<
+    LessonSummaryApiResponse<{ lesson_id: string; course_id: string; summary_status: 'processing' }>
+  > => {
+    let body: FormData | { video_url?: string } = options?.video_url
+      ? { video_url: options.video_url }
+      : {};
+    let headers: Record<string, string> | undefined;
+
+    if (options?.file) {
+      const formData = new FormData();
+      if (options.video_url) formData.append('video_url', options.video_url);
+      formData.append('file', options.file);
+      body = formData;
+      headers = { 'Content-Type': 'multipart/form-data' };
+    }
+
+    const response = await axiosClient.post(
+      `/courses/${courseId}/lessons/${lessonId}/summarize`,
+      body,
+      headers ? { headers } : undefined
+    );
+    return response.data;
+  },
+
+  updateLessonSummary: async (
+    courseId: string,
+    lessonId: string,
+    data: UpdateLessonSummaryRequest
+  ): Promise<LessonSummaryApiResponse<LessonSummaryDetailData>> => {
+    const response = await axiosClient.patch(`/courses/${courseId}/lessons/${lessonId}/summary`, data);
     return response.data;
   },
 
