@@ -306,11 +306,15 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
       const response = await classroomApi.updateSessionStatus(accessData.schedule_id, nextStatus);
       if (response.success) {
         setSessionStatus(nextStatus);
-        toast.success(
-          nextStatus === 'ongoing'
-            ? 'Đã bắt đầu buổi học thành công!'
-            : 'Đã kết thúc buổi học thành công!'
-        );
+        if (nextStatus === 'ongoing') {
+          toast.success('Đã bắt đầu buổi học thành công!');
+        } else if (response.data?.course_completed) {
+          toast.success(
+            'Đã kết thúc buổi học cuối cùng! Khóa học đã hoàn thành để học sinh đánh giá.'
+          );
+        } else {
+          toast.success('Đã kết thúc buổi học thành công!');
+        }
       } else {
         effectiveToastError(response.error || 'Không thể cập nhật trạng thái buổi học');
       }

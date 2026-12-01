@@ -103,7 +103,7 @@ describe('ScheduleTab Component', () => {
 
       // Badge completed (Xám): class status-badge completed
       expect(html).toContain('status-badge completed');
-      expect(html).toContain('Hoàn thành');
+      expect(html).toContain('Đã kết thúc buổi');
     });
 
     it('Đơn vị kiểm thử helper getStatusBadgeInfo ánh xạ đúng màu sắc & text', () => {
@@ -126,7 +126,7 @@ describe('ScheduleTab Component', () => {
       // completed ➜ Xám
       expect(getStatusBadgeInfo('completed')).toEqual({
         className: 'status-badge completed',
-        text: 'Hoàn thành'
+        text: 'Đã kết thúc buổi'
       });
 
       // cancelled ➜ Đỏ

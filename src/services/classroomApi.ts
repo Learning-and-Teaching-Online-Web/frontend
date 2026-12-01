@@ -32,6 +32,7 @@ export interface UpdateSessionStatusData {
   previous_status: string;
   new_status: SessionStatus;
   updated_at: string;
+  course_completed?: boolean;
 }
 
 export interface UpdateSessionStatusResponse {
