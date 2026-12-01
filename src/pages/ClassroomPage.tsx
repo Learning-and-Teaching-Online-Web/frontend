@@ -1,23 +1,200 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { JitsiMeeting } from '@jitsi/react-sdk';
 import { toast } from 'react-toastify';
-import { classroomApi, type ClassroomAccessData } from '../services/classroomApi';
+import {
+  classroomApi,
+  type ClassroomAccessData,
+  type SessionStatus
+} from '../services/classroomApi';
 import authStorage from '../utils/authStorage';
 import '../styles/ClassroomPage.css';
+
+export const DEFAULT_HEARTBEAT_INTERVAL_MS = 30000;
+
+export interface JitsiExternalApiLike {
+  on: (event: string, listener: () => void) => void;
+  off?: (event: string, listener: () => void) => void;
+}
+
+export interface AttendanceTrackerDeps {
+  scheduleId: string;
+  userRole: string;
+  joinFn: (scheduleId: string) => Promise<unknown>;
+  heartbeatFn: (scheduleId: string) => Promise<unknown>;
+  leaveFn: (scheduleId: string) => Promise<unknown>;
+  leaveKeepaliveFn?: (scheduleId: string) => void;
+  heartbeatIntervalMs?: number;
+}
+
+export interface LeaveOptions {
+  useKeepalive?: boolean;
+}
+
+export interface StudentAttendanceTracker {
+  attachJitsiApi: (api: JitsiExternalApiLike) => () => void;
+  handleJoined: () => Promise<void>;
+  handleLeft: (options?: LeaveOptions) => Promise<void>;
+  cleanup: () => void;
+  getState: () => {
+    hasJoined: boolean;
+    hasLeft: boolean;
+    isHeartbeatActive: boolean;
+  };
+}
+
+/**
+ * Tạo bộ theo dõi điểm danh học viên (Join / Heartbeat 30s / Leave chống gọi trùng) [FE-ATT-01].
+ */
+export function createStudentAttendanceTracker(
+  deps: AttendanceTrackerDeps
+): StudentAttendanceTracker {
+  const intervalMs = deps.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
+  let hasJoined = false;
+  let hasLeft = false;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopHeartbeat = (): void => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  };
+
+  const startHeartbeat = (): void => {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(() => {
+      void deps.heartbeatFn(deps.scheduleId).catch(() => {
+        // Bỏ qua lỗi heartbeat tạm thời; lần kế tiếp sẽ thử lại
+      });
+    }, intervalMs);
+  };
+
+  const handleJoined = async (): Promise<void> => {
+    if (deps.userRole !== 'student') return;
+    if (hasJoined && !hasLeft) return;
+
+    hasJoined = true;
+    hasLeft = false;
+    startHeartbeat();
+
+    try {
+      await deps.joinFn(deps.scheduleId);
+    } catch {
+      // Giữ trạng thái an toàn, không làm sập luồng họp Jitsi
+    }
+  };
+
+  const handleLeft = async (options: LeaveOptions = {}): Promise<void> => {
+    if (deps.userRole !== 'student') return;
+    stopHeartbeat();
+
+    if (!hasJoined || hasLeft) {
+      return;
+    }
+
+    hasLeft = true;
+
+    if (options.useKeepalive && deps.leaveKeepaliveFn) {
+      deps.leaveKeepaliveFn(deps.scheduleId);
+      return;
+    }
+
+    try {
+      await deps.leaveFn(deps.scheduleId);
+    } catch {
+      // Không chặn điều hướng khi rời phòng học
+    }
+  };
+
+  const attachJitsiApi = (api: JitsiExternalApiLike): (() => void) => {
+    if (deps.userRole !== 'student') {
+      return () => undefined;
+    }
+
+    const onVideoConferenceJoined = (): void => {
+      void handleJoined();
+    };
+    const onVideoConferenceLeft = (): void => {
+      void handleLeft();
+    };
+    const onReadyToClose = (): void => {
+      void handleLeft();
+    };
+
+    api.on('videoConferenceJoined', onVideoConferenceJoined);
+    api.on('videoConferenceLeft', onVideoConferenceLeft);
+    api.on('readyToClose', onReadyToClose);
+
+    return () => {
+      api.off?.('videoConferenceJoined', onVideoConferenceJoined);
+      api.off?.('videoConferenceLeft', onVideoConferenceLeft);
+      api.off?.('readyToClose', onReadyToClose);
+    };
+  };
+
+  const cleanup = (): void => {
+    stopHeartbeat();
+    if (deps.userRole === 'student' && hasJoined && !hasLeft) {
+      void handleLeft({ useKeepalive: Boolean(deps.leaveKeepaliveFn) });
+    }
+  };
+
+  return {
+    attachJitsiApi,
+    handleJoined,
+    handleLeft,
+    cleanup,
+    getState: () => ({
+      hasJoined,
+      hasLeft,
+      isHeartbeatActive: heartbeatTimer !== null
+    })
+  };
+}
+
+export interface TutorSessionControlState {
+  showStartButton: boolean;
+  showCompleteButton: boolean;
+  showCompletedBadge: boolean;
+}
+
+/**
+ * Xác định hiển thị nút điều khiển trạng thái buổi học cho gia sư [FE-ATT-01].
+ */
+export function getTutorSessionControlState(
+  userRole: string,
+  sessionStatus: SessionStatus
+): TutorSessionControlState {
+  if (userRole !== 'tutor') {
+    return {
+      showStartButton: false,
+      showCompleteButton: false,
+      showCompletedBadge: false
+    };
+  }
+
+  return {
+    showStartButton: sessionStatus === 'upcoming',
+    showCompleteButton: sessionStatus === 'ongoing',
+    showCompletedBadge: sessionStatus === 'completed'
+  };
+}
 
 export interface ClassroomPageProps {
   scheduleId?: string;
   checkAccessFn?: (scheduleId: string) => Promise<any>;
   navigateFn?: (path: string, options?: any) => void;
   toastErrorFn?: (message: string) => void;
+  initialAccessData?: ClassroomAccessData | null;
 }
 
 export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   scheduleId: propScheduleId,
   checkAccessFn,
   navigateFn,
-  toastErrorFn
+  toastErrorFn,
+  initialAccessData = null
 }) => {
   const routeParams = useParams<{ scheduleId: string }>();
   const navigate = useNavigate();
@@ -25,10 +202,19 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   const effectiveToastError = toastErrorFn || toast.error;
   const effectiveScheduleId = propScheduleId || routeParams.scheduleId;
 
-  const [loading, setLoading] = useState<boolean>(true);
-  const [accessData, setAccessData] = useState<ClassroomAccessData | null>(null);
+  const [loading, setLoading] = useState<boolean>(initialAccessData === null);
+  const [accessData, setAccessData] = useState<ClassroomAccessData | null>(initialAccessData);
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>(
+    initialAccessData?.session_status ?? 'upcoming'
+  );
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState<boolean>(false);
+
+  const trackerRef = useRef<StudentAttendanceTracker | null>(null);
+  const jitsiCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    if (initialAccessData) return;
+
     let isSubscribed = true;
 
     const verifyAccess = async () => {
@@ -48,17 +234,19 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
 
         if (res && res.success && res.data && res.data.room_id) {
           setAccessData(res.data);
+          setSessionStatus(res.data.session_status ?? 'upcoming');
           setLoading(false);
         } else {
           const errorMsg = res?.error || 'Bạn không có quyền truy cập vào phòng học này';
           effectiveToastError(errorMsg);
           effectiveNavigate('/courses', { replace: true });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
         if (!isSubscribed) return;
+        const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
         const errorMsg =
-          err?.response?.data?.error ||
-          err?.message ||
+          errCandidate?.response?.data?.error ||
+          errCandidate?.message ||
           'Bạn không có quyền truy cập vào phòng học này';
         effectiveToastError(errorMsg);
         effectiveNavigate('/courses', { replace: true });
@@ -69,12 +257,74 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
       }
     };
 
-    verifyAccess();
+    void verifyAccess();
 
     return () => {
       isSubscribed = false;
     };
-  }, [effectiveScheduleId]);
+  }, [effectiveScheduleId, initialAccessData]);
+
+  // Khởi tạo bộ theo dõi điểm danh Jitsi & sự kiện pagehide cho học viên
+  useEffect(() => {
+    if (!accessData) return;
+
+    const tracker = createStudentAttendanceTracker({
+      scheduleId: accessData.schedule_id,
+      userRole: accessData.user_role,
+      joinFn: classroomApi.joinAttendance,
+      heartbeatFn: classroomApi.heartbeatAttendance,
+      leaveFn: classroomApi.leaveAttendance,
+      leaveKeepaliveFn: classroomApi.leaveAttendanceKeepalive
+    });
+    trackerRef.current = tracker;
+
+    const handlePageHide = (): void => {
+      void tracker.handleLeft({ useKeepalive: true });
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      jitsiCleanupRef.current?.();
+      jitsiCleanupRef.current = null;
+      tracker.cleanup();
+      trackerRef.current = null;
+    };
+  }, [accessData]);
+
+  const handleExitClassroom = async (): Promise<void> => {
+    await trackerRef.current?.handleLeft();
+    effectiveNavigate('/courses');
+  };
+
+  const handleUpdateSessionStatus = async (nextStatus: 'ongoing' | 'completed'): Promise<void> => {
+    if (!accessData || isUpdatingStatus) return;
+
+    setIsUpdatingStatus(true);
+    try {
+      const response = await classroomApi.updateSessionStatus(accessData.schedule_id, nextStatus);
+      if (response.success) {
+        setSessionStatus(nextStatus);
+        toast.success(
+          nextStatus === 'ongoing'
+            ? 'Đã bắt đầu buổi học thành công!'
+            : 'Đã kết thúc buổi học thành công!'
+        );
+      } else {
+        effectiveToastError(response.error || 'Không thể cập nhật trạng thái buổi học');
+      }
+    } catch (err: unknown) {
+      const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+      const msg =
+        errCandidate?.response?.data?.error ||
+        errCandidate?.message ||
+        'Không thể cập nhật trạng thái buổi học';
+      effectiveToastError(msg);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -89,24 +339,62 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
     return null;
   }
 
+  const storedUserName =
+    typeof sessionStorage !== 'undefined' ? authStorage.getUserName() : null;
   const displayName =
-    authStorage.getUserName() ||
+    storedUserName ||
     (accessData.user_role === 'tutor' ? 'Gia Sư' : 'Học viên');
+
+  const tutorControls = getTutorSessionControlState(accessData.user_role, sessionStatus);
 
   return (
     <div className="classroom-page" data-testid="classroom-page">
       <div className="classroom-header">
         <div className="classroom-info">
           <h2>{accessData.course_title || 'Phòng học trực tuyến'}</h2>
-          <span className="room-badge">Phòng: {accessData.room_id}</span>
+          <span className="room-badge">{`Phòng: ${accessData.room_id}`}</span>
         </div>
-        <button
-          className="btn-exit-classroom"
-          onClick={() => effectiveNavigate('/courses')}
-          data-testid="btn-exit-room"
-        >
-          Rời phòng học
-        </button>
+
+        <div className="classroom-actions">
+          {tutorControls.showStartButton && (
+            <button
+              type="button"
+              className="btn-session-start"
+              data-testid="btn-start-session"
+              disabled={isUpdatingStatus}
+              onClick={() => void handleUpdateSessionStatus('ongoing')}
+            >
+              Bắt đầu buổi học
+            </button>
+          )}
+
+          {tutorControls.showCompleteButton && (
+            <button
+              type="button"
+              className="btn-session-complete"
+              data-testid="btn-complete-session"
+              disabled={isUpdatingStatus}
+              onClick={() => void handleUpdateSessionStatus('completed')}
+            >
+              Kết thúc buổi học
+            </button>
+          )}
+
+          {tutorControls.showCompletedBadge && (
+            <span className="session-completed-badge" data-testid="badge-session-completed">
+              Buổi học đã kết thúc
+            </span>
+          )}
+
+          <button
+            type="button"
+            className="btn-exit-classroom"
+            onClick={() => void handleExitClassroom()}
+            data-testid="btn-exit-room"
+          >
+            Rời phòng học
+          </button>
+        </div>
       </div>
 
       <div className="classroom-jitsi-wrapper" data-testid="jitsi-wrapper">
@@ -125,6 +413,13 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
           userInfo={{
             displayName,
             email: ''
+          }}
+          onApiReady={(api) => {
+            jitsiCleanupRef.current?.();
+            jitsiCleanupRef.current = trackerRef.current?.attachJitsiApi(api) ?? null;
+          }}
+          onReadyToClose={() => {
+            void trackerRef.current?.handleLeft();
           }}
           getIFrameRef={(iframeRef) => {
             if (iframeRef) {

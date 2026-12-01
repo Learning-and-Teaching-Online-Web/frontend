@@ -47,6 +47,60 @@
   background-color: #dc2626;
 }
 
+.classroom-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-session-start {
+  padding: 8px 14px;
+  border-radius: 6px;
+  background-color: #10b981;
+  color: #ffffff;
+  border: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-session-start:hover:not(:disabled) {
+  background-color: #059669;
+}
+
+.btn-session-complete {
+  padding: 8px 14px;
+  border-radius: 6px;
+  background-color: #3b82f6;
+  color: #ffffff;
+  border: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-session-complete:hover:not(:disabled) {
+  background-color: #2563eb;
+}
+
+.btn-session-start:disabled,
+.btn-session-complete:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.session-completed-badge {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .classroom-jitsi-wrapper {
   flex: 1;
   width: 100%;
