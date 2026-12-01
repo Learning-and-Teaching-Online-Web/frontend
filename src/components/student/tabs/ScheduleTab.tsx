@@ -81,7 +81,7 @@ export const getStatusBadgeInfo = (status: string) => {
     case 'completed':
       return {
         className: 'status-badge completed',
-        text: 'Hoàn thành'
+        text: 'Đã kết thúc buổi'
       };
     case 'cancelled':
       return {

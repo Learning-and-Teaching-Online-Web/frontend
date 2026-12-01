@@ -59,7 +59,7 @@ const getStatusBadge = (status?: string) => {
       };
     case 'completed':
       return {
-        label: 'Hoàn thành',
+        label: 'Đã kết thúc buổi',
         bg: '#f3f4f6',
         color: '#4b5563',
         border: '#e5e7eb',
@@ -242,7 +242,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
     { key: 'all', label: `Tất cả (${statusCounts.all})` },
     { key: 'upcoming', label: `Sắp diễn ra (${statusCounts.upcoming})` },
     { key: 'ongoing', label: `Đang học (${statusCounts.ongoing})` },
-    { key: 'completed', label: `Hoàn thành (${statusCounts.completed})` },
+    { key: 'completed', label: `Đã kết thúc buổi (${statusCounts.completed})` },
     { key: 'cancelled', label: `Đã hủy (${statusCounts.cancelled})` }
   ];
 
