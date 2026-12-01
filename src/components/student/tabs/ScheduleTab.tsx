@@ -1,7 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Clock, User, Video } from 'lucide-react';
 import type { ClassSession } from '../../../data/mockStudentData';
 import { Pagination } from '../../Pagination';
+import {
+  classroomApi,
+  type AttendanceStatus,
+  type StudentAttendanceDetailItem
+} from '../../../services/classroomApi';
+import {
+  formatAttendanceClock,
+  formatStudyDuration,
+  getAttendanceBadgeInfo
+} from '../../teacher/AttendanceModal';
 import '../../../styles/student/ScheduleTab.css';
 
 export interface ScheduleTabProps {
@@ -103,13 +113,60 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   onJoinRoom
 }) => {
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, StudentAttendanceDetailItem>>({});
   const ITEMS_PER_PAGE = 6;
 
-  const safeSessions = Array.isArray(classSessions) ? classSessions : [];
+  const safeSessions = useMemo(
+    () => (Array.isArray(classSessions) ? classSessions : []),
+    [classSessions]
+  );
+
+  const attendanceTargetIdsKey = useMemo(() => {
+    return safeSessions
+      .filter(
+        (s) =>
+          (s.status === 'ongoing' || s.status === 'completed') &&
+          Boolean(s.schedule_id || s.session_id)
+      )
+      .map((s) => s.schedule_id || s.session_id)
+      .join(',');
+  }, [safeSessions]);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [safeSessions.length]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!attendanceTargetIdsKey) return;
+    const targetIds = attendanceTargetIdsKey.split(',');
+
+    const loadStudentAttendances = async (): Promise<void> => {
+      const results = await Promise.allSettled(
+        targetIds.map(async (scheduleId) => {
+          const res = await classroomApi.getSessionAttendance(scheduleId);
+          return { scheduleId, record: res.success ? res.data?.students?.[0] : undefined };
+        })
+      );
+
+      if (!isMounted) return;
+      const nextMap: Record<string, StudentAttendanceDetailItem> = {};
+      for (const item of results) {
+        if (item.status === 'fulfilled' && item.value.record) {
+          nextMap[item.value.scheduleId] = item.value.record;
+        }
+      }
+      if (Object.keys(nextMap).length > 0) {
+        setAttendanceMap((prev) => ({ ...prev, ...nextMap }));
+      }
+    };
+
+    void loadStudentAttendances();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [attendanceTargetIdsKey]);
 
   const totalPages = Math.ceil(safeSessions.length / ITEMS_PER_PAGE);
   const paginatedSessions = safeSessions.slice(
@@ -135,6 +192,19 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             const badgeInfo = getStatusBadgeInfo(session.status);
             const { disabled: btnDisabled, label: btnLabel } = getEnterRoomButtonProps(session);
             const classroomRoute = getClassroomRoute(session);
+            const targetScheduleId = session.schedule_id || session.session_id;
+            const fetchedAttendance = attendanceMap[targetScheduleId];
+            const attendanceStatus: AttendanceStatus | undefined =
+              fetchedAttendance?.status ?? session.attendanceStatus;
+            const firstJoinedAt =
+              fetchedAttendance?.first_joined_at ?? session.attendanceFirstJoinedAt ?? null;
+            const lastLeftAt =
+              fetchedAttendance?.last_left_at ?? session.attendanceLastLeftAt ?? null;
+            const durationSeconds =
+              fetchedAttendance?.total_duration_seconds ?? session.attendanceDurationSeconds ?? 0;
+            const attendanceBadge = attendanceStatus
+              ? getAttendanceBadgeInfo(attendanceStatus)
+              : null;
 
             return (
               <div
@@ -167,7 +237,36 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
                       <span className={badgeInfo.className} data-testid="status-badge">
                         {badgeInfo.text}
                       </span>
+                      {attendanceBadge && (
+                        <span
+                          className={attendanceBadge.className}
+                          data-testid="student-attendance-badge"
+                          style={{
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            backgroundColor: attendanceBadge.bg,
+                            color: attendanceBadge.color,
+                            border: `1px solid ${attendanceBadge.border}`
+                          }}
+                        >
+                          {attendanceBadge.label}
+                        </span>
+                      )}
                     </div>
+                    {(firstJoinedAt || lastLeftAt) && (
+                      <div
+                        data-testid="student-attendance-time-log"
+                        style={{
+                          marginTop: '6px',
+                          fontSize: '12px',
+                          color: '#475569'
+                        }}
+                      >
+                        {`Điểm danh: Vào ${formatAttendanceClock(firstJoinedAt)} • Ra ${formatAttendanceClock(lastLeftAt)} (${formatStudyDuration(durationSeconds)})`}
+                      </div>
+                    )}
                   </div>
                 </div>
 

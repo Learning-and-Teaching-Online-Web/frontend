@@ -29,6 +29,10 @@ export interface EnrolledCourse {
   bookingStatus?: string;
   paymentStatus?: string;
   isReviewed?: boolean;
+  attendanceStatus?: 'present' | 'late' | 'absent' | 'excused';
+  attendanceFirstJoinedAt?: string | null;
+  attendanceLastLeftAt?: string | null;
+  attendanceDurationSeconds?: number;
 }
 
 export interface ClassSession {
@@ -49,6 +53,10 @@ export interface ClassSession {
   bookingStatus?: string;
   paymentStatus?: string;
   isReviewed?: boolean;
+  attendanceStatus?: 'present' | 'late' | 'absent' | 'excused';
+  attendanceFirstJoinedAt?: string | null;
+  attendanceLastLeftAt?: string | null;
+  attendanceDurationSeconds?: number;
 }
 
 export interface QuizAttempt {

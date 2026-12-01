@@ -1,8 +1,10 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { toast } from 'react-toastify';
 import {
   BookOpen,
   User,
+  UserCheck,
   Calendar,
   Clock,
   MapPin,
@@ -11,6 +13,12 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Pagination } from '../../Pagination';
+import { AttendanceModal } from '../AttendanceModal';
+import {
+  classroomApi,
+  type AttendanceStatus,
+  type SessionAttendanceOverview
+} from '../../../services/classroomApi';
 
 interface SchedulesTabProps {
   classSessions?: any[];
@@ -95,7 +103,69 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
   const [selectedCourse, setSelectedCourse] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [attendanceModalOpen, setAttendanceModalOpen] = useState<boolean>(false);
+  const [attendanceOverview, setAttendanceOverview] = useState<SessionAttendanceOverview | null>(null);
+  const [attendanceLoading, setAttendanceLoading] = useState<boolean>(false);
   const ITEMS_PER_PAGE = 6;
+
+  const handleOpenAttendanceModal = async (scheduleId: string): Promise<void> => {
+    setAttendanceModalOpen(true);
+    setAttendanceLoading(true);
+    setAttendanceOverview(null);
+    try {
+      const response = await classroomApi.getSessionAttendance(scheduleId);
+      if (response.success && response.data) {
+        setAttendanceOverview(response.data);
+      } else {
+        toast.error(response.error || 'Không thể tải danh sách điểm danh buổi học');
+      }
+    } catch (err: unknown) {
+      const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+      toast.error(
+        errCandidate?.response?.data?.error ||
+          errCandidate?.message ||
+          'Lỗi khi tải dữ liệu điểm danh'
+      );
+    } finally {
+      setAttendanceLoading(false);
+    }
+  };
+
+  const handleSaveAttendanceStatus = async (
+    scheduleId: string,
+    studentId: string,
+    status: AttendanceStatus,
+    note: string | null
+  ): Promise<void> => {
+    try {
+      const response = await classroomApi.updateAttendanceStatus(scheduleId, studentId, {
+        status,
+        note
+      });
+      if (response.success && response.data) {
+        setAttendanceOverview((prev) =>
+          prev
+            ? {
+                ...prev,
+                students: prev.students.map((item) =>
+                  item.student_id === studentId ? response.data : item
+                )
+              }
+            : prev
+        );
+        toast.success('Đã cập nhật trạng thái điểm danh!');
+      } else {
+        toast.error(response.error || 'Không thể cập nhật trạng thái điểm danh');
+      }
+    } catch (err: unknown) {
+      const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+      toast.error(
+        errCandidate?.response?.data?.error ||
+          errCandidate?.message ||
+          'Lỗi khi cập nhật trạng thái điểm danh'
+      );
+    }
+  };
 
   const safeSessions = useMemo(
     () => (Array.isArray(classSessions) ? classSessions : []),
@@ -293,6 +363,30 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
           >
             {badge.label}
           </span>
+
+          {roomTargetId && (
+            <button
+              type="button"
+              data-testid="btn-open-attendance"
+              onClick={() => void handleOpenAttendanceModal(roomTargetId)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 12px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                background: '#ffffff',
+                color: '#1e293b',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              <UserCheck size={15} color="#2563eb" />
+              Điểm danh
+            </button>
+          )}
 
           {isJoinable && roomTargetId && (
             <Link
@@ -507,6 +601,14 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
           />
         </div>
       )}
+
+      <AttendanceModal
+        isOpen={attendanceModalOpen}
+        onClose={() => setAttendanceModalOpen(false)}
+        overview={attendanceOverview}
+        isLoading={attendanceLoading}
+        onSaveStudentStatus={handleSaveAttendanceStatus}
+      />
     </div>
   );
 };
