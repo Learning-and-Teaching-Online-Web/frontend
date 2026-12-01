@@ -69,6 +69,54 @@ export interface AttendanceTrackingResponse {
   error?: string;
 }
 
+export interface StudentAttendanceDetailItem {
+  attendance_id: string | null;
+  schedule_id: string;
+  student_id: string;
+  student_name: string;
+  student_avatar: string | null;
+  status: AttendanceStatus;
+  first_joined_at: string | null;
+  last_left_at: string | null;
+  last_seen_at: string | null;
+  total_duration_seconds: number;
+  join_count: number;
+  access_logs: AttendanceAccessLogItem[];
+  is_manual_override: boolean;
+  marked_by_tutor_id: string | null;
+  note: string | null;
+}
+
+export interface SessionAttendanceOverview {
+  schedule_id: string;
+  course_id: string;
+  course_title: string;
+  session_number: number;
+  session_title: string | null;
+  session_status: SessionStatus;
+  start_time: string;
+  end_time: string;
+  students: StudentAttendanceDetailItem[];
+}
+
+export interface SessionAttendanceOverviewResponse {
+  success: boolean;
+  data: SessionAttendanceOverview;
+  error?: string;
+}
+
+export interface UpdateAttendanceStatusPayload {
+  status: AttendanceStatus;
+  note?: string | null;
+}
+
+export interface UpdateAttendanceStatusResponse {
+  success: boolean;
+  message?: string;
+  data: StudentAttendanceDetailItem;
+  error?: string;
+}
+
 export const classroomApi = {
   /**
    * GET /classroom/:scheduleId/access
@@ -120,6 +168,33 @@ export const classroomApi = {
   leaveAttendance: async (scheduleId: string): Promise<AttendanceTrackingResponse> => {
     const response = await axiosClient.post<AttendanceTrackingResponse>(
       `/classroom/${scheduleId}/attendance/leave`
+    );
+    return response.data;
+  },
+
+  /**
+   * GET /classroom/:scheduleId/attendance
+   */
+  getSessionAttendance: async (
+    scheduleId: string
+  ): Promise<SessionAttendanceOverviewResponse> => {
+    const response = await axiosClient.get<SessionAttendanceOverviewResponse>(
+      `/classroom/${scheduleId}/attendance`
+    );
+    return response.data;
+  },
+
+  /**
+   * PATCH /classroom/:scheduleId/attendance/:studentId
+   */
+  updateAttendanceStatus: async (
+    scheduleId: string,
+    studentId: string,
+    payload: UpdateAttendanceStatusPayload
+  ): Promise<UpdateAttendanceStatusResponse> => {
+    const response = await axiosClient.patch<UpdateAttendanceStatusResponse>(
+      `/classroom/${scheduleId}/attendance/${studentId}`,
+      payload
     );
     return response.data;
   },
