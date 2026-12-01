@@ -1,4 +1,10 @@
 import axiosClient from './axiosClient';
+import authStorage from '../utils/authStorage';
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+
+export type SessionStatus = 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
+export type AttendanceStatus = 'present' | 'late' | 'absent' | 'excused';
 
 export interface ClassroomAccessData {
   can_access: boolean;
@@ -10,12 +16,56 @@ export interface ClassroomAccessData {
   end_time: string;
   user_role: 'student' | 'tutor' | string;
   user_id: string;
+  session_status?: SessionStatus;
 }
 
 export interface ClassroomAccessResponse {
   success: boolean;
   message?: string;
   data: ClassroomAccessData;
+  error?: string;
+}
+
+export interface UpdateSessionStatusData {
+  schedule_id: string;
+  course_id: string;
+  previous_status: string;
+  new_status: SessionStatus;
+  updated_at: string;
+}
+
+export interface UpdateSessionStatusResponse {
+  success: boolean;
+  message?: string;
+  data: UpdateSessionStatusData;
+  error?: string;
+}
+
+export interface AttendanceAccessLogItem {
+  joined_at: string;
+  left_at: string | null;
+  duration_seconds: number;
+}
+
+export interface AttendanceTrackingData {
+  attendance_id: string;
+  schedule_id: string;
+  student_id: string;
+  status: AttendanceStatus;
+  first_joined_at: string | null;
+  last_left_at: string | null;
+  last_seen_at: string | null;
+  total_duration_seconds: number;
+  join_count: number;
+  access_logs: AttendanceAccessLogItem[];
+  is_manual_override: boolean;
+  note: string | null;
+}
+
+export interface AttendanceTrackingResponse {
+  success: boolean;
+  message?: string;
+  data: AttendanceTrackingData;
   error?: string;
 }
 
@@ -27,5 +77,74 @@ export const classroomApi = {
   checkAccess: async (scheduleId: string): Promise<ClassroomAccessResponse> => {
     const response = await axiosClient.get<ClassroomAccessResponse>(`/classroom/${scheduleId}/access`);
     return response.data;
+  },
+
+  /**
+   * PATCH /classroom/:scheduleId/status
+   * Gia sư cập nhật trạng thái buổi học (ongoing | completed)
+   */
+  updateSessionStatus: async (
+    scheduleId: string,
+    status: 'ongoing' | 'completed'
+  ): Promise<UpdateSessionStatusResponse> => {
+    const response = await axiosClient.patch<UpdateSessionStatusResponse>(
+      `/classroom/${scheduleId}/status`,
+      { status }
+    );
+    return response.data;
+  },
+
+  /**
+   * POST /classroom/:scheduleId/attendance/join
+   */
+  joinAttendance: async (scheduleId: string): Promise<AttendanceTrackingResponse> => {
+    const response = await axiosClient.post<AttendanceTrackingResponse>(
+      `/classroom/${scheduleId}/attendance/join`
+    );
+    return response.data;
+  },
+
+  /**
+   * POST /classroom/:scheduleId/attendance/heartbeat
+   */
+  heartbeatAttendance: async (scheduleId: string): Promise<AttendanceTrackingResponse> => {
+    const response = await axiosClient.post<AttendanceTrackingResponse>(
+      `/classroom/${scheduleId}/attendance/heartbeat`
+    );
+    return response.data;
+  },
+
+  /**
+   * POST /classroom/:scheduleId/attendance/leave
+   */
+  leaveAttendance: async (scheduleId: string): Promise<AttendanceTrackingResponse> => {
+    const response = await axiosClient.post<AttendanceTrackingResponse>(
+      `/classroom/${scheduleId}/attendance/leave`
+    );
+    return response.data;
+  },
+
+  /**
+   * Gọi leave bằng fetch(..., { keepalive: true }) kèm Bearer token khi người dùng đóng tab đột ngột (pagehide).
+   */
+  leaveAttendanceKeepalive: (scheduleId: string): void => {
+    const token = authStorage.getToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json'
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    if (typeof fetch === 'function') {
+      void fetch(`${API_BASE_URL}/classroom/${scheduleId}/attendance/leave`, {
+        method: 'POST',
+        headers,
+        body: '{}',
+        keepalive: true
+      }).catch(() => {
+        // Ignore network error during page unload
+      });
+    }
   }
 };
