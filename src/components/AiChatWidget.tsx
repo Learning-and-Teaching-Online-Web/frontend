@@ -16,6 +16,8 @@ import {
   toFriendlyAdvisorError,
   trimHistory
 } from './advisorChat.helpers';
+import AdvisorCards from './advisor/AdvisorCards';
+import ChatMarkdown from './advisor/ChatMarkdown';
 import '../styles/AiChatWidget.css';
 
 /** Giao diện thuần (không tự giữ state) để dễ kiểm thử. */
@@ -80,7 +82,8 @@ export function AiChatWidgetView({
                 key={message.id}
                 className={`ai-chat-message ai-chat-message-${message.role}${message.isError ? ' ai-chat-message-error' : ''}`}
               >
-                {message.content}
+                {message.role === 'assistant' && !message.isError ? <ChatMarkdown content={message.content} /> : message.content}
+                {message.cards && message.cards.length > 0 && <AdvisorCards cards={message.cards} />}
               </div>
             ))}
             {isLoading && (

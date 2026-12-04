@@ -225,3 +225,111 @@
     height: calc(100vh - 100px);
   }
 }
+
+/* Markdown trong tin nhắn của bot [FE-ADV-03] */
+.ai-chat-markdown {
+  white-space: normal;
+}
+
+.ai-chat-markdown p {
+  margin: 0 0 6px;
+}
+
+.ai-chat-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.ai-chat-markdown ul,
+.ai-chat-markdown ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+.ai-chat-markdown a {
+  color: #4338ca;
+  text-decoration: underline;
+}
+
+/* Thẻ gợi ý */
+.advisor-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  white-space: normal;
+}
+
+.advisor-card {
+  padding: 10px 12px;
+  border: 1px solid #e0e7ff;
+  border-radius: 12px;
+  background: #fafaff;
+}
+
+.advisor-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.advisor-card-full {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.advisor-card-title {
+  margin: 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.advisor-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.advisor-card-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #b45309;
+}
+
+.advisor-card-muted {
+  color: #9ca3af;
+}
+
+.advisor-card-price {
+  margin: 6px 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #059669;
+}
+
+.advisor-card-button {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid #4f46e5;
+  border-radius: 8px;
+  color: #4f46e5;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.advisor-card-button:hover,
+.advisor-card-button-primary {
+  background: #4f46e5;
+  color: #fff;
+}
