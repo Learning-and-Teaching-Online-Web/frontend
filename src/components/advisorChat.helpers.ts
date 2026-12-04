@@ -1,4 +1,4 @@
-import type { AdvisorChatMessage, AdvisorHistoryMessage } from '../types/advisor.types';
+import type { AdvisorChatMessage, AdvisorHistoryMessage, AdvisorQuickReply, AdvisorSlots } from '../types/advisor.types';
 
 /** Số tin nhắn gần nhất gửi kèm làm ngữ cảnh. */
 export const ADVISOR_HISTORY_LIMIT = 8;
@@ -47,4 +47,127 @@ export function formatVndPrice(amount: number | null | undefined): string {
     return 'Miễn phí';
   }
   return `${new Intl.NumberFormat('vi-VN').format(Math.round(amount))}đ`;
+}
+
+// ---------------------------------------------------------------------------
+// Khung widget [FE-ADV-02]
+// ---------------------------------------------------------------------------
+
+export const ADVISOR_STORAGE_KEY = 'novalearn.advisor.session';
+export const ADVISOR_STORED_MESSAGES_MAX = 50;
+
+export const ADVISOR_WELCOME_MESSAGE =
+  'Chào bạn! Mình là trợ lý tư vấn khóa học của NovaLearn. Bạn đang muốn học gì, hoặc cần mình giúp chọn khóa/gia sư phù hợp?';
+
+export const ADVISOR_STARTER_REPLIES: AdvisorQuickReply[] = [
+  { label: 'Gợi ý khóa học', message: 'Bạn gợi ý giúp mình khóa học phù hợp nhé' },
+  { label: 'Tìm gia sư dạy kèm', message: 'Mình muốn tìm gia sư dạy kèm tại nhà' },
+  { label: 'Chính sách hoàn tiền', message: 'Chính sách hoàn tiền của NovaLearn thế nào?' }
+];
+
+export const DEFAULT_ADVISOR_SLOTS: AdvisorSlots = { learning_mode: 'any' };
+
+export interface AdvisorStoredSession {
+  sessionId?: string;
+  slots: AdvisorSlots;
+  messages: AdvisorChatMessage[];
+  lastCardIds: string[];
+}
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function getDefaultStorage(): StorageLike | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function isStoredMessage(value: unknown): value is AdvisorChatMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === 'string' &&
+    (item.role === 'user' || item.role === 'assistant') &&
+    typeof item.content === 'string'
+  );
+}
+
+/** Đọc phiên chat đã lưu; dữ liệu hỏng/không có ➜ null (không bao giờ ném lỗi). */
+export function loadAdvisorSession(storage: StorageLike | null = getDefaultStorage()): AdvisorStoredSession | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(ADVISOR_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const data = parsed as Record<string, unknown>;
+    if (!Array.isArray(data.messages)) return null;
+
+    const slots =
+      typeof data.slots === 'object' && data.slots !== null && !Array.isArray(data.slots)
+        ? ({ ...DEFAULT_ADVISOR_SLOTS, ...(data.slots as Partial<AdvisorSlots>) } as AdvisorSlots)
+        : { ...DEFAULT_ADVISOR_SLOTS };
+
+    return {
+      sessionId: typeof data.sessionId === 'string' ? data.sessionId : undefined,
+      slots,
+      messages: data.messages.filter(isStoredMessage).slice(-ADVISOR_STORED_MESSAGES_MAX),
+      lastCardIds: Array.isArray(data.lastCardIds)
+        ? data.lastCardIds.filter((id): id is string => typeof id === 'string')
+        : []
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Lưu phiên chat; sessionStorage đầy/bị chặn ➜ bỏ qua êm. */
+export function saveAdvisorSession(
+  session: AdvisorStoredSession,
+  storage: StorageLike | null = getDefaultStorage()
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(
+      ADVISOR_STORAGE_KEY,
+      JSON.stringify({ ...session, messages: session.messages.slice(-ADVISOR_STORED_MESSAGES_MAX) })
+    );
+  } catch {
+    // bỏ qua
+  }
+}
+
+export function clearAdvisorSession(storage: StorageLike | null = getDefaultStorage()): void {
+  try {
+    storage?.removeItem(ADVISOR_STORAGE_KEY);
+  } catch {
+    // bỏ qua
+  }
+}
+
+/** Enter gửi, Shift+Enter xuống dòng, đang gõ tiếng Việt bằng bộ gõ (IME) thì không gửi. */
+export function shouldSubmitOnKey(event: { key: string; shiftKey: boolean; isComposing?: boolean }): boolean {
+  return event.key === 'Enter' && !event.shiftKey && !event.isComposing;
+}
+
+export const ADVISOR_GENERIC_ERROR = 'Trợ lý đang bận một chút, bạn thử lại sau ít phút nhé.';
+
+/** Biến lỗi gọi API thành câu thân thiện (không lộ chi tiết kỹ thuật). */
+export function toFriendlyAdvisorError(error: unknown): string {
+  const status =
+    typeof error === 'object' && error !== null && 'response' in error
+      ? (error as { response?: { status?: number } }).response?.status
+      : undefined;
+  if (status === 429) return 'Bạn gửi hơi nhanh, vui lòng đợi một chút rồi thử lại nhé.';
+  if (status === 400) return 'Tin nhắn chưa hợp lệ, bạn kiểm tra lại giúp mình nhé (tối đa 500 ký tự).';
+  if (typeof status !== 'number') return 'Không kết nối được tới máy chủ, bạn kiểm tra mạng rồi thử lại nhé.';
+  return ADVISOR_GENERIC_ERROR;
+}
+
+let messageCounter = 0;
+export function createAdvisorMessageId(prefix: string = 'msg'): string {
+  messageCounter += 1;
+  return `${prefix}-${Date.now().toString(36)}-${messageCounter}`;
 }
