@@ -2,8 +2,8 @@
 
 .ai-chat-widget {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  right: 30px;
+  bottom: 90px; /* nằm trên nút "lên đầu trang" */
   z-index: 1200;
   display: flex;
   flex-direction: column;
@@ -216,8 +216,8 @@
 
 @media (max-width: 480px) {
   .ai-chat-widget {
-    right: 12px;
-    bottom: 12px;
+    right: 16px;
+    bottom: 84px;
   }
 
   .ai-chat-window {

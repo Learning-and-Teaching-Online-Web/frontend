@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { KeyboardEvent } from 'react';
 import { Bot, Loader2, Send, X } from 'lucide-react';
 import advisorApi from '../services/advisorApi';
+import authStorage from '../utils/authStorage';
 import type { AdvisorChatMessage, AdvisorChatRequest, AdvisorQuickReply, AdvisorSlots } from '../types/advisor.types';
 import {
   ADVISOR_BASIC_MODE_LABEL,
   ADVISOR_MESSAGE_MAX_LENGTH,
-  ADVISOR_STARTER_REPLIES,
   ADVISOR_WELCOME_MESSAGE,
   DEFAULT_ADVISOR_SLOTS,
   buildChatRequest,
@@ -14,6 +15,9 @@ import {
   extractLastCardIds,
   formatRateLimitMessage,
   getRetryAfterSeconds,
+  getStarterReplies,
+  normalizeViewerRole,
+  shouldShowAdvisorWidget,
   isAdvisorMessageValid,
   isRateLimitError,
   loadAdvisorSession,
@@ -182,7 +186,13 @@ function buildInitialMessages(): AdvisorChatMessage[] {
 
 /** Widget đầy đủ: giữ state, gọi API tư vấn, lưu/khôi phục phiên bằng sessionStorage. */
 export default function AiChatWidget() {
-  const [stored] = useState(() => loadAdvisorSession());
+  const { pathname } = useLocation();
+  const role = normalizeViewerRole(authStorage.getUserRole());
+  const [stored] = useState(() => {
+    const session = loadAdvisorSession();
+    // Không dùng lại phiên của người khác (đã đăng xuất/đổi tài khoản).
+    return session && (session.role ?? 'guest') === role ? session : null;
+  });
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [input, setInput] = useState('');
@@ -195,13 +205,29 @@ export default function AiChatWidget() {
   const [lastCardIds, setLastCardIds] = useState<string[]>(stored?.lastCardIds ?? []);
   const [quickReplies, setQuickReplies] = useState<AdvisorQuickReply[]>(
     stored && stored.messages.length > 0
-      ? (stored.messages[stored.messages.length - 1].quickReplies ?? [])
-      : ADVISOR_STARTER_REPLIES
+      ? (stored.messages[stored.messages.length - 1].quickReplies ?? (stored.messages.length <= 1 ? getStarterReplies(role) : []))
+      : getStarterReplies(role)
   );
 
   useEffect(() => {
-    saveAdvisorSession({ sessionId, slots, messages, lastCardIds });
-  }, [sessionId, slots, messages, lastCardIds]);
+    saveAdvisorSession({ sessionId, slots, messages, lastCardIds, role });
+  }, [sessionId, slots, messages, lastCardIds, role]);
+
+  // Đăng nhập/đăng xuất/đổi vai trò khi đang mở trang ➜ bắt đầu cuộc trò chuyện mới, gợi ý theo vai trò mới.
+  const previousRole = useRef(role);
+  useEffect(() => {
+    if (previousRole.current === role) return;
+    previousRole.current = role;
+    setMessages(buildInitialMessages());
+    setSlots({ ...DEFAULT_ADVISOR_SLOTS });
+    setSessionId(undefined);
+    setLastCardIds([]);
+    setQuickReplies(getStarterReplies(role));
+    setInput('');
+    setError(null);
+    setFailedRequest(null);
+    setRetryAfterSeconds(0);
+  }, [role]);
 
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
   const [failedRequest, setFailedRequest] = useState<AdvisorChatRequest | null>(null);
@@ -250,6 +276,8 @@ export default function AiChatWidget() {
     },
     [isLoading, retryAfterSeconds, messages, slots, lastCardIds, sessionId, runRequest]
   );
+
+  if (!shouldShowAdvisorWidget(pathname)) return null;
 
   return (
     <AiChatWidgetView

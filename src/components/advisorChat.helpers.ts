@@ -81,6 +81,8 @@ export interface AdvisorStoredSession {
   slots: AdvisorSlots;
   messages: AdvisorChatMessage[];
   lastCardIds: string[];
+  /** Vai trò của người đang chat; đổi người/đăng xuất ➜ không dùng lại phiên cũ. */
+  role?: string;
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -121,6 +123,7 @@ export function loadAdvisorSession(storage: StorageLike | null = getDefaultStora
 
     return {
       sessionId: typeof data.sessionId === 'string' ? data.sessionId : undefined,
+      role: typeof data.role === 'string' ? data.role : undefined,
       slots,
       messages: data.messages.filter(isStoredMessage).slice(-ADVISOR_STORED_MESSAGES_MAX),
       lastCardIds: Array.isArray(data.lastCardIds)
@@ -306,4 +309,39 @@ export function extractLastCardIds(cards: readonly AdvisorCard[]): string[] {
   return cards
     .flatMap((card) => (card.kind === 'course' ? [card.course_id] : []))
     .slice(0, ADVISOR_LAST_CARD_IDS_LIMIT);
+}
+
+// ---------------------------------------------------------------------------
+// Gợi ý theo vai trò [FE-ADV-06]
+// ---------------------------------------------------------------------------
+
+export type AdvisorViewerRole = 'guest' | 'student' | 'tutor' | 'admin';
+
+export function normalizeViewerRole(role: string | null | undefined): AdvisorViewerRole {
+  if (role === 'student' || role === 'tutor' || role === 'admin') return role;
+  return 'guest';
+}
+
+const GUEST_REPLIES: AdvisorQuickReply[] = [
+  { label: 'Hướng dẫn chọn khóa', message: 'Hướng dẫn mình cách chọn khóa học phù hợp' },
+  ...ADVISOR_STARTER_REPLIES.slice(1)
+];
+
+const STUDENT_REPLIES: AdvisorQuickReply[] = [
+  { label: 'Ví có đủ mua khóa không?', message: 'Ví của mình có đủ mua khóa này không?' },
+  ...ADVISOR_STARTER_REPLIES
+];
+
+/** Gia sư/admin chỉ cần giải đáp quy trình, không có gợi ý mua khóa. */
+const STAFF_REPLIES: AdvisorQuickReply[] = [
+  { label: 'Quy trình dạy học', message: 'Quy trình nhận lớp và dạy học trên NovaLearn như thế nào?' },
+  { label: 'Chính sách hoàn tiền', message: 'Chính sách hoàn tiền và phạt của NovaLearn thế nào?' }
+];
+
+/** Các nút gợi ý đầu tiên theo vai trò (nút đầu tiên là gợi ý chính). */
+export function getStarterReplies(role: string | null | undefined): AdvisorQuickReply[] {
+  const viewer = normalizeViewerRole(role);
+  if (viewer === 'student') return STUDENT_REPLIES.map((reply) => ({ ...reply }));
+  if (viewer === 'tutor' || viewer === 'admin') return STAFF_REPLIES.map((reply) => ({ ...reply }));
+  return GUEST_REPLIES.map((reply) => ({ ...reply }));
 }

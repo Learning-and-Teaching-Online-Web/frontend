@@ -6,6 +6,7 @@ import { ChevronUp } from 'lucide-react';
 import Navbar from './layouts/Navbar';
 import Footer from './layouts/Footer';
 import AppRoutes from './routes/AppRoutes';
+import AiChatWidget from './components/AiChatWidget';
 
 // Helper component to auto-scroll to top on route change
 function ScrollToTopOnNavigate() {
@@ -66,7 +67,12 @@ function App() {
         </button>
       )}
 
-      {/* 5. Toast Notifications Container */}
+      {/* 5. Chatbox AI tư vấn (tự ẩn ở /admin và /classroom) */}
+
+      <AiChatWidget />
+
+
+      {/* 6. Toast Notifications Container */}
       <ToastContainer position="top-right" autoClose={3000} />
     </div>
   );
