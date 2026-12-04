@@ -1,5 +1,8 @@
 import type {
+  AdvisorCard,
   AdvisorChatMessage,
+  AdvisorChatRequest,
+  AdvisorChatResponse,
   AdvisorCourseCard,
   AdvisorHistoryMessage,
   AdvisorQuickReply,
@@ -206,4 +209,101 @@ export function formatRating(rating: number | null | undefined): string | null {
 /** Chỉ cho phép đường dẫn nội bộ của ứng dụng (chặn //host, javascript:, http...). */
 export function safeInternalPath(url: string): string {
   return /^\/(?!\/)/.test(url) ? url : '/';
+}
+
+// ---------------------------------------------------------------------------
+// Luồng chat [FE-ADV-04]
+// ---------------------------------------------------------------------------
+
+export const ADVISOR_LAST_CARD_IDS_LIMIT = 5;
+export const DEFAULT_RETRY_AFTER_SECONDS = 30;
+export const MAX_RETRY_AFTER_SECONDS = 300;
+
+export interface BuildChatRequestInput {
+  message: string;
+  messages: readonly AdvisorChatMessage[];
+  slots: AdvisorSlots;
+  lastCardIds: readonly string[];
+  sessionId?: string;
+}
+
+/** Gói dữ liệu gửi backend: luôn kèm slots, lastCardIds (≤5) và history (≤8) của lượt trước. */
+export function buildChatRequest(input: BuildChatRequestInput): AdvisorChatRequest {
+  return {
+    message: input.message.trim(),
+    history: trimHistory(input.messages),
+    slots: input.slots,
+    lastCardIds: input.lastCardIds.slice(0, ADVISOR_LAST_CARD_IDS_LIMIT),
+    ...(input.sessionId ? { sessionId: input.sessionId } : {})
+  };
+}
+
+/** Lấy mã trạng thái HTTP từ lỗi axios (không có ➜ lỗi mạng). */
+function getErrorStatus(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null || !('response' in error)) return undefined;
+  const status = (error as { response?: { status?: unknown } }).response?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+export function isRateLimitError(error: unknown): boolean {
+  return getErrorStatus(error) === 429;
+}
+
+export function isNetworkError(error: unknown): boolean {
+  return getErrorStatus(error) === undefined;
+}
+
+/** Số giây phải đợi: ưu tiên retry_after_seconds trong body, rồi header Retry-After; giới hạn 1–300 giây. */
+export function getRetryAfterSeconds(error: unknown): number {
+  const response =
+    typeof error === 'object' && error !== null && 'response' in error
+      ? (error as { response?: { data?: unknown; headers?: unknown } }).response
+      : undefined;
+
+  const fromBody =
+    typeof response?.data === 'object' && response.data !== null
+      ? Number((response.data as { retry_after_seconds?: unknown }).retry_after_seconds)
+      : NaN;
+  const headers = response?.headers as Record<string, unknown> | undefined;
+  const fromHeader = Number(headers?.['retry-after']);
+
+  const seconds = [fromBody, fromHeader].find((value) => Number.isFinite(value) && value > 0);
+  if (seconds === undefined) return DEFAULT_RETRY_AFTER_SECONDS;
+  return Math.min(MAX_RETRY_AFTER_SECONDS, Math.max(1, Math.ceil(seconds)));
+}
+
+export function formatRateLimitMessage(seconds: number): string {
+  return `Bạn gửi quá nhanh, vui lòng đợi ${Math.max(0, Math.ceil(seconds))} giây`;
+}
+
+/** Bot đang dùng chế độ tìm kiếm cơ bản khi AI lỗi (fallback) hoặc chỉ tìm theo ký tự (degraded). */
+export function isBasicMode(response: Pick<AdvisorChatResponse, 'fallback_used' | 'degraded'>): boolean {
+  return response.fallback_used === true || response.degraded === 'lexical_only';
+}
+
+export const ADVISOR_BASIC_MODE_LABEL = 'Đang dùng chế độ tìm kiếm cơ bản';
+
+/** Chuyển phản hồi API thành tin nhắn hiển thị. */
+export function toAssistantMessage(response: AdvisorChatResponse, id: string): AdvisorChatMessage {
+  return {
+    id,
+    role: 'assistant',
+    content: response.reply,
+    cards: response.cards,
+    quickReplies: response.quick_replies,
+    confidence: response.confidence,
+    basicMode: isBasicMode(response)
+  };
+}
+
+/** Mức LOW ➜ không hiện khối thẻ, chỉ nổi bật câu hỏi làm rõ. */
+export function shouldShowCards(message: Pick<AdvisorChatMessage, 'cards' | 'confidence'>): boolean {
+  return (message.cards?.length ?? 0) > 0 && message.confidence !== 'LOW';
+}
+
+/** ID các thẻ KHÓA HỌC (theo thứ tự hiển thị) để gửi lại làm lastCardIds. */
+export function extractLastCardIds(cards: readonly AdvisorCard[]): string[] {
+  return cards
+    .flatMap((card) => (card.kind === 'course' ? [card.course_id] : []))
+    .slice(0, ADVISOR_LAST_CARD_IDS_LIMIT);
 }

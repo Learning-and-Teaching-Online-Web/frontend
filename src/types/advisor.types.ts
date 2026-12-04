@@ -118,4 +118,8 @@ export interface AdvisorChatMessage {
   quickReplies?: AdvisorQuickReply[];
   /** true nếu đây là tin báo lỗi do giao diện tự sinh, không gửi lại cho backend làm lịch sử. */
   isError?: boolean;
+  /** Mức tự tin của bot ở lượt này; LOW ➜ ẩn thẻ, nổi bật câu hỏi làm rõ. */
+  confidence?: AdvisorConfidenceLevel;
+  /** true khi bot đang ở chế độ tìm kiếm cơ bản (AI lỗi hoặc chỉ tìm theo ký tự). */
+  basicMode?: boolean;
 }
