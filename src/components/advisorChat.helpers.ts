@@ -1,4 +1,10 @@
-import type { AdvisorChatMessage, AdvisorHistoryMessage, AdvisorQuickReply, AdvisorSlots } from '../types/advisor.types';
+import type {
+  AdvisorChatMessage,
+  AdvisorCourseCard,
+  AdvisorHistoryMessage,
+  AdvisorQuickReply,
+  AdvisorSlots
+} from '../types/advisor.types';
 
 /** Số tin nhắn gần nhất gửi kèm làm ngữ cảnh. */
 export const ADVISOR_HISTORY_LIMIT = 8;
@@ -170,4 +176,34 @@ let messageCounter = 0;
 export function createAdvisorMessageId(prefix: string = 'msg'): string {
   messageCounter += 1;
   return `${prefix}-${Date.now().toString(36)}-${messageCounter}`;
+}
+
+// ---------------------------------------------------------------------------
+// Thẻ gợi ý [FE-ADV-03]
+// ---------------------------------------------------------------------------
+
+export function courseTypeLabel(courseType: AdvisorCourseCard['course_type']): string {
+  if (courseType === 'online') return 'Online live';
+  if (courseType === 'video') return 'Video';
+  return 'Offline';
+}
+
+/** Chỉ khóa online mới có giới hạn chỗ; offline/video không hiện "Hết chỗ". */
+export function isCourseFull(card: Pick<AdvisorCourseCard, 'course_type' | 'has_seats'>): boolean {
+  return card.course_type === 'online' && !card.has_seats;
+}
+
+/** Nhãn giá: ưu tiên tính từ price (0 ➜ Miễn phí) thay vì tin nhãn chữ. */
+export function coursePriceLabel(card: Pick<AdvisorCourseCard, 'price' | 'is_free'>): string {
+  return card.is_free ? 'Miễn phí' : formatVndPrice(card.price);
+}
+
+export function formatRating(rating: number | null | undefined): string | null {
+  if (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0) return null;
+  return rating.toFixed(1);
+}
+
+/** Chỉ cho phép đường dẫn nội bộ của ứng dụng (chặn //host, javascript:, http...). */
+export function safeInternalPath(url: string): string {
+  return /^\/(?!\/)/.test(url) ? url : '/';
 }
