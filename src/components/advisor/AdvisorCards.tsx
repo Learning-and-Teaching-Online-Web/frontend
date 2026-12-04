@@ -6,6 +6,7 @@ import type {
   AdvisorCourseCard,
   AdvisorTutorCard
 } from '../../types/advisor.types';
+import type { ClassRequestDraft } from '../../utils/classRequestDraft';
 import { courseTypeLabel, coursePriceLabel, formatRating, isCourseFull, safeInternalPath } from '../advisorChat.helpers';
 
 function RatingBadge({ rating }: { rating: number | null }) {
@@ -60,27 +61,38 @@ export function TutorCardView({ card }: { card: AdvisorTutorCard }) {
   );
 }
 
-export function ActionCardView({ card }: { card: AdvisorActionCard }) {
+export function ActionCardView({ card, requestDraft }: { card: AdvisorActionCard; requestDraft?: ClassRequestDraft }) {
+  // Thẻ mở form: mang theo bản nháp để trang /tim-gia-su điền sẵn (bot không tự gửi).
+  const state =
+    card.action === 'open_request_form' && requestDraft && Object.keys(requestDraft).length > 0
+      ? { classRequestDraft: requestDraft }
+      : undefined;
   return (
     <article className="advisor-card advisor-card-action">
       <div className="advisor-card-head">
         <GraduationCap size={16} aria-hidden="true" />
       </div>
-      <Link className="advisor-card-button advisor-card-button-primary" to={safeInternalPath(card.url)}>
+      <Link className="advisor-card-button advisor-card-button-primary" to={safeInternalPath(card.url)} state={state}>
         {card.label}
       </Link>
     </article>
   );
 }
 
-export default function AdvisorCards({ cards }: { cards: readonly AdvisorCard[] }) {
+export default function AdvisorCards({
+  cards,
+  requestDraft
+}: {
+  cards: readonly AdvisorCard[];
+  requestDraft?: ClassRequestDraft;
+}) {
   if (cards.length === 0) return null;
   return (
     <div className="advisor-cards">
       {cards.map((card, index) => {
         if (card.kind === 'course') return <CourseCardView key={`c-${card.course_id}`} card={card} />;
         if (card.kind === 'tutor') return <TutorCardView key={`t-${card.tutor_id}`} card={card} />;
-        return <ActionCardView key={`a-${card.action}-${index}`} card={card} />;
+        return <ActionCardView key={`a-${card.action}-${index}`} card={card} requestDraft={requestDraft} />;
       })}
     </div>
   );

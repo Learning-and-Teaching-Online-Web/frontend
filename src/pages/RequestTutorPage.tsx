@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import axiosClient from '../services/axiosClient';
 import authStorage from '../utils/authStorage';
 import { toast } from 'react-toastify';
 import { Send, DollarSign, MapPin, Phone, Mail, User, ShieldAlert, LogIn, BookOpen } from 'lucide-react';
 import { formatInputNumber, parseInputNumber } from '../utils/formatters';
+import { mapDraftToFormData, matchSubject, readDraftFromLocationState } from '../utils/classRequestDraft';
 
 const DAYS_LIST = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 
@@ -48,6 +49,9 @@ const calculateEndTime = (start: string, durationMinutes: number): string => {
 
 const RequestTutorPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  // Bản nháp do chatbox tư vấn gửi sang (có thể không có). Người dùng tự kiểm tra rồi bấm gửi.
+  const [prefill] = useState(() => mapDraftToFormData(readDraftFromLocationState(location.state)));
   const [submitting, setSubmitting] = useState(false);
 
   const isAuthenticated = authStorage.isAuthenticated();
@@ -93,7 +97,7 @@ const RequestTutorPage: React.FC = () => {
     fetchData();
   }, []);
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => ({
     student_name: '',
     phone: '',
     email: '',
@@ -110,7 +114,23 @@ const RequestTutorPage: React.FC = () => {
     selected_tutor_code: '',
     desired_price: '',
     other_requirements: '',
-  });
+    ...prefill,
+  }));
+
+  // Điền sẵn môn học từ bản nháp: trùng môn có trong hệ thống ➜ chọn chip; không trùng ➜ dùng ô "Môn khác".
+  useEffect(() => {
+    if (loadingSubjects || !prefill.subject_name) return;
+    const matched = matchSubject(subjectList, prefill.subject_name);
+    if (matched) {
+      setSelectedSubjects([matched]);
+      setIsCustomSubjectActive(false);
+      setFormData((prev) => ({ ...prev, subject_name: matched }));
+    } else {
+      setSelectedSubjects([]);
+      setIsCustomSubjectActive(true);
+      setCustomSubject(prefill.subject_name);
+    }
+  }, [loadingSubjects]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;

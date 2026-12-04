@@ -28,6 +28,7 @@ import {
   toFriendlyAdvisorError
 } from './advisorChat.helpers';
 import AdvisorCards from './advisor/AdvisorCards';
+import { buildDraftFromSlots, type ClassRequestDraft } from '../utils/classRequestDraft';
 import ChatMarkdown from './advisor/ChatMarkdown';
 import '../styles/AiChatWidget.css';
 
@@ -39,6 +40,8 @@ export interface AiChatWidgetViewProps {
   quickReplies: AdvisorQuickReply[];
   input: string;
   error?: string | null;
+  /** Bản nháp yêu cầu mở lớp, gắn vào thẻ "mở form". */
+  requestDraft?: ClassRequestDraft;
   /** > 0: đang bị giới hạn tốc độ (429) ➜ khóa gửi và hiện đếm ngược. */
   retryAfterSeconds?: number;
   /** Có yêu cầu thất bại có thể gửi lại (lỗi mạng...). */
@@ -57,6 +60,7 @@ export function AiChatWidgetView({
   quickReplies,
   input,
   error,
+  requestDraft,
   retryAfterSeconds = 0,
   canRetry = false,
   onRetry,
@@ -104,7 +108,7 @@ export function AiChatWidgetView({
                 className={`ai-chat-message ai-chat-message-${message.role}${message.isError ? ' ai-chat-message-error' : ''}${message.confidence === 'LOW' ? ' ai-chat-message-clarify' : ''}`}
               >
                 {message.role === 'assistant' && !message.isError ? <ChatMarkdown content={message.content} /> : message.content}
-                {message.cards && shouldShowCards(message) && <AdvisorCards cards={message.cards} />}
+                {message.cards && shouldShowCards(message) && <AdvisorCards cards={message.cards} requestDraft={requestDraft} />}
                 {message.basicMode && <div className="ai-chat-basic-mode">{ADVISOR_BASIC_MODE_LABEL}</div>}
               </div>
             ))}
@@ -287,6 +291,7 @@ export default function AiChatWidget() {
       quickReplies={quickReplies}
       input={input}
       error={error}
+      requestDraft={buildDraftFromSlots(slots)}
       retryAfterSeconds={retryAfterSeconds}
       canRetry={failedRequest !== null}
       onRetry={() => failedRequest && void runRequest(failedRequest)}
