@@ -20,6 +20,8 @@ const StudentDashboard: React.FC = () => {
     isLoading,
     activeTab,
     setActiveTab,
+    quizPrefill,
+    clearQuizPrefill,
     profile,
     enrolledCourses,
     classSessions,
@@ -134,6 +136,8 @@ const StudentDashboard: React.FC = () => {
               formatDate={helpers.formatDate}
               enrolledCourses={enrolledCourses}
               onRefreshAttempts={handlers.refreshQuizAttempts}
+              prefillQuiz={quizPrefill}
+              onConsumePrefill={clearQuizPrefill}
             />
           )}
 

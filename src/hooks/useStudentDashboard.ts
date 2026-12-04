@@ -19,6 +19,7 @@ import { quizApi } from '../services/quizApi';
 import axiosClient from '../services/axiosClient';
 import type { StudentClassRequest } from '../components/student/tabs/ClassRequestsTab';
 import { mapScheduleToDisplayItem, type RawSchedule, type ScheduleDisplayItem } from './sessionMapper';
+import type { QuizPrefillContext } from '../components/student/tabs/QuizzesTab';
 
 export { mapScheduleToDisplayItem, type RawSchedule, type ScheduleDisplayItem };
 
@@ -44,6 +45,24 @@ export const useStudentDashboard = () => {
 
   const setActiveTab = (tab: string) => {
     setSearchParams({ tab });
+  };
+
+  const quizPrefillCourseId = searchParams.get('courseId') || undefined;
+  const quizPrefillLessonId = searchParams.get('lessonId') || undefined;
+  const quizPrefillTopic = searchParams.get('topic') || undefined;
+  const quizPrefill: QuizPrefillContext | null =
+    activeTab === 'quizzes' && (quizPrefillLessonId || quizPrefillTopic || quizPrefillCourseId)
+      ? {
+          courseId: quizPrefillCourseId,
+          lessonId: quizPrefillLessonId,
+          topic: quizPrefillTopic
+        }
+      : null;
+
+  const clearQuizPrefill = () => {
+    if (searchParams.has('courseId') || searchParams.has('lessonId') || searchParams.has('topic')) {
+      setSearchParams({ tab: 'quizzes' }, { replace: true });
+    }
   };
 
   // Dashboard states
@@ -539,6 +558,8 @@ export const useStudentDashboard = () => {
     isLoading,
     activeTab,
     setActiveTab,
+    quizPrefill,
+    clearQuizPrefill,
     profile,
     enrolledCourses,
     classSessions,

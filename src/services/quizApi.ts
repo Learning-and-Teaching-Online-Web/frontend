@@ -14,6 +14,7 @@ export interface ApiResponse<T> {
 
 export interface GenerateAiQuizPayload {
   courseId: string;
+  lessonId?: string;
   topic: string;
   difficulty: QuizDifficulty;
   numQuestions: number;

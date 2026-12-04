@@ -1,11 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Clock, Users, BookOpen, HelpCircle, Star, Award, LogIn, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart } from 'lucide-react';
+import { Clock, Users, BookOpen, HelpCircle, Star, Award, LogIn, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
 import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
+import {
+  LessonAiSummaryCard,
+  canAccessLessonAiContent,
+  hasLessonReadyAiSummary,
+  buildLessonQuizPracticeRoute
+} from '../components/student/LessonAiSummaryCard';
+import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
 import '../styles/CourseDetail.css';
 
 const CourseDetail: React.FC = () => {
@@ -17,6 +24,10 @@ const CourseDetail: React.FC = () => {
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
   const [isFavoriteTutor, setIsFavoriteTutor] = useState<boolean>(false);
   const [myBooking, setMyBooking] = useState<any | null>(null);
+  const [lessonSummariesById, setLessonSummariesById] = useState<Record<string, LessonSummaryDetailData>>({});
+  const [loadingSummaryIds, setLoadingSummaryIds] = useState<Record<string, boolean>>({});
+  const [summaryErrorById, setSummaryErrorById] = useState<Record<string, string>>({});
+  const [expandedSummaryLessonIds, setExpandedSummaryLessonIds] = useState<Record<string, boolean>>({});
 
   const getEmbedUrl = (url: string) => {
     if (!url) return null;
@@ -50,6 +61,93 @@ const CourseDetail: React.FC = () => {
     reason: string;
   } | null>(null);
   const [isCheckingEnrollment, setIsCheckingEnrollment] = useState<boolean>(false);
+
+  const userRole = authStorage.getUserRole();
+  const isAuthor = userRole === 'tutor' && course?.instructor === authStorage.getUserName();
+  const isAdmin = userRole === 'admin';
+  const isPaid =
+    myBooking?.payment_status === 'paid' ||
+    myBooking?.status === 'confirmed' ||
+    myBooking?.status === 'completed';
+  const hasLessonAccess = canAccessLessonAiContent({
+    isFree: Boolean(course?.isFree),
+    isPaid,
+    isAuthor,
+    isAdmin
+  });
+
+  const fetchLessonSummary = async (lessonId: string) => {
+    if (!courseId || !lessonId || lessonSummariesById[lessonId] || loadingSummaryIds[lessonId]) {
+      return;
+    }
+
+    setLoadingSummaryIds((prev) => ({ ...prev, [lessonId]: true }));
+    setSummaryErrorById((prev) => {
+      const next = { ...prev };
+      delete next[lessonId];
+      return next;
+    });
+
+    try {
+      const res = await courseApi.getLessonSummary(courseId, lessonId);
+      if (res.success && res.data) {
+        setLessonSummariesById((prev) => ({ ...prev, [lessonId]: res.data! }));
+      } else {
+        setSummaryErrorById((prev) => ({
+          ...prev,
+          [lessonId]: res.error || 'Không thể tải tóm tắt bài học từ AI.'
+        }));
+      }
+    } catch (err: unknown) {
+      const errObj = err as { response?: { data?: { error?: string } }; message?: string };
+      const msg =
+        errObj.response?.data?.error ||
+        errObj.message ||
+        'Không thể tải tóm tắt bài học từ AI.';
+      setSummaryErrorById((prev) => ({ ...prev, [lessonId]: msg }));
+    } finally {
+      setLoadingSummaryIds((prev) => ({ ...prev, [lessonId]: false }));
+    }
+  };
+
+  const handleToggleLessonSummary = async (lessonItem: any) => {
+    if (!hasLessonAccess) {
+      toast.error('Bạn cần đăng ký mua khóa học để xem Tóm tắt buổi học từ AI!');
+      return;
+    }
+
+    const lessonId = String(lessonItem.id || '');
+    const willExpand = !expandedSummaryLessonIds[lessonId];
+    setExpandedSummaryLessonIds((prev) => ({ ...prev, [lessonId]: willExpand }));
+    if (willExpand) {
+      await fetchLessonSummary(lessonId);
+    }
+  };
+
+  const handleOpenLessonModal = (lessonItem: any) => {
+    if (!hasLessonAccess) {
+      toast.error('Bạn cần phải đăng ký mua khóa học và thanh toán thành công mới có quyền xem video bài giảng này!');
+      return;
+    }
+    setSelectedLessonModal(lessonItem);
+    const lessonId = String(lessonItem.id || '');
+    if (lessonId && (hasLessonReadyAiSummary(lessonItem) || lessonItem.summary_status === 'processing')) {
+      void fetchLessonSummary(lessonId);
+    }
+  };
+
+  const handleNavigateToLessonQuiz = (lessonItem: any) => {
+    if (!hasLessonAccess) {
+      toast.error('Bạn cần đăng ký mua khóa học để luyện tập Quiz theo bài học!');
+      return;
+    }
+    const targetCourseId = course?.course_id || courseId || '';
+    const targetLessonId = String(lessonItem.id || lessonItem.lesson_id || '');
+    if (!targetCourseId || !targetLessonId) return;
+
+    setSelectedLessonModal(null);
+    navigate(buildLessonQuizPracticeRoute(targetCourseId, targetLessonId, lessonItem.title || ''));
+  };
 
   const fetchCourseComments = async (cId: string) => {
     try {
@@ -581,114 +679,192 @@ const CourseDetail: React.FC = () => {
                     {course.curriculum && course.curriculum.length > 0 ? (
                       course.curriculum.map((item: any, i: number) => {
                         const embedUrl = getEmbedUrl(item.url);
+                        const hasReadySummary = hasLessonReadyAiSummary(item);
+                        const isExpandedSummary = Boolean(expandedSummaryLessonIds[item.id]);
                         return (
                           <div
                             key={item.id || i}
                             style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
                               padding: '14px 18px',
                               background: 'var(--bg-light)',
                               borderRadius: 'var(--radius-md)',
                               border: '1px solid var(--border)',
-                              gap: '12px',
-                              flexWrap: 'wrap',
                               marginBottom: '10px'
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '220px' }}>
-                              <div style={{
-                                width: '38px',
-                                height: '38px',
-                                borderRadius: '8px',
-                                background: item.type === 'video' ? '#eff6ff' : item.type === 'pdf' ? '#fef2f2' : '#f0fdf4',
-                                color: item.type === 'video' ? '#2563eb' : item.type === 'pdf' ? '#dc2626' : '#16a34a',
+                            <div
+                              style={{
                                 display: 'flex',
+                                justifyContent: 'space-between',
                                 alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0
-                              }}>
-                                {item.type === 'video' ? <Video size={20} /> : item.type === 'pdf' ? <FileText size={20} /> : <BookOpen size={20} />}
-                              </div>
-                              <div>
-                                <div style={{ fontWeight: 600, fontSize: '15px', color: 'var(--text-main)' }}>
-                                  Bài {i + 1}: {item.title}
+                                gap: '12px',
+                                flexWrap: 'wrap'
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '220px' }}>
+                                <div style={{
+                                  width: '38px',
+                                  height: '38px',
+                                  borderRadius: '8px',
+                                  background: item.type === 'video' ? '#eff6ff' : item.type === 'pdf' ? '#fef2f2' : '#f0fdf4',
+                                  color: item.type === 'video' ? '#2563eb' : item.type === 'pdf' ? '#dc2626' : '#16a34a',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0
+                                }}>
+                                  {item.type === 'video' ? <Video size={20} /> : item.type === 'pdf' ? <FileText size={20} /> : <BookOpen size={20} />}
                                 </div>
-                                {item.description && (
-                                  <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                                    {item.description}
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 600, fontSize: '15px', color: 'var(--text-main)' }}>
+                                      Bài {i + 1}: {item.title}
+                                    </span>
+                                    {!hasLessonAccess && hasReadySummary && (
+                                      <button
+                                        type="button"
+                                        onClick={() => toast.info('Đăng ký khóa học để xem Tóm tắt buổi học từ AI và luyện tập Quiz!')}
+                                        style={{
+                                          fontSize: '11.5px',
+                                          fontWeight: 600,
+                                          background: '#eef2ff',
+                                          color: '#4338ca',
+                                          border: '1px solid #c7d2fe',
+                                          padding: '2px 8px',
+                                          borderRadius: '999px',
+                                          cursor: 'pointer'
+                                        }}
+                                      >
+                                        ✨ Có tóm tắt buổi học từ AI
+                                      </button>
+                                    )}
+                                    {item.summary_status === 'processing' && (
+                                      <span style={{
+                                        fontSize: '11.5px',
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        fontWeight: 500
+                                      }}>
+                                        ⏳ AI đang tóm tắt
+                                      </span>
+                                    )}
                                   </div>
-                                )}
+                                  {item.description && (
+                                    <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                      {item.description}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
-                            </div>
 
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              {item.url && item.url !== '#' && (
-                                embedUrl ? (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                {hasLessonAccess && (hasReadySummary || item.summary_status === 'processing') && (
                                   <button
-                                    onClick={() => {
-                                      const userRole = authStorage.getUserRole();
-                                      const isAuthor = userRole === 'tutor' && course.instructor === authStorage.getUserName();
-                                      const isAdmin = userRole === 'admin';
-                                      const isPaid = myBooking?.payment_status === 'paid' || myBooking?.status === 'confirmed' || myBooking?.status === 'completed';
-
-                                      if (!course.isFree && !isPaid && !isAuthor && !isAdmin) {
-                                        toast.error('Bạn cần phải đăng ký mua khóa học và thanh toán thành công mới có quyền xem video bài giảng này!');
-                                        return;
-                                      }
-                                      setSelectedLessonModal(item);
-                                    }}
+                                    type="button"
+                                    onClick={() => handleToggleLessonSummary(item)}
                                     style={{
-                                      border: 'none',
-                                      background: 'var(--primary)',
-                                      color: '#fff',
+                                      border: '1px solid #c7d2fe',
+                                      background: isExpandedSummary ? '#e0e7ff' : '#eef2ff',
+                                      color: '#3730a3',
                                       fontSize: '13px',
                                       fontWeight: 600,
-                                      padding: '6px 14px',
+                                      padding: '6px 12px',
                                       borderRadius: '6px',
                                       cursor: 'pointer',
                                       display: 'inline-flex',
                                       alignItems: 'center',
-                                      gap: '6px'
+                                      gap: '5px'
                                     }}
                                   >
-                                    <PlayCircle size={15} /> Xem Video
+                                    <Sparkles size={14} /> ✨ Tóm tắt AI
                                   </button>
-                                ) : (
-                                  <a
-                                    href={item.url}
-                                    onClick={(e) => {
-                                      const userRole = authStorage.getUserRole();
-                                      const isAuthor = userRole === 'tutor' && course.instructor === authStorage.getUserName();
-                                      const isAdmin = userRole === 'admin';
-                                      const isPaid = myBooking?.payment_status === 'paid' || myBooking?.status === 'confirmed' || myBooking?.status === 'completed';
+                                )}
 
-                                      if (!course.isFree && !isPaid && !isAuthor && !isAdmin) {
-                                        e.preventDefault();
-                                        toast.error('Bạn cần phải đăng ký mua khóa học và thanh toán thành công mới có quyền truy cập tài liệu này!');
-                                      }
-                                    }}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                {hasLessonAccess && hasReadySummary && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleNavigateToLessonQuiz(item)}
                                     style={{
+                                      border: 'none',
+                                      background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                                      color: '#fff',
                                       fontSize: '13px',
-                                      color: 'var(--primary)',
                                       fontWeight: 600,
+                                      padding: '6px 12px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
                                       display: 'inline-flex',
                                       alignItems: 'center',
-                                      gap: '4px',
-                                      textDecoration: 'none',
-                                      background: 'rgba(99, 102, 241, 0.1)',
-                                      padding: '6px 12px',
-                                      borderRadius: '6px'
+                                      gap: '5px'
                                     }}
                                   >
-                                    {item.type === 'pdf' ? 'Tải PDF' : 'Mở liên kết'} <ExternalLink size={14} />
-                                  </a>
-                                )
-                              )}
+                                    <Target size={14} /> 🎯 Luyện tập Quiz
+                                  </button>
+                                )}
+
+                                {item.url && item.url !== '#' && (
+                                  embedUrl ? (
+                                    <button
+                                      onClick={() => handleOpenLessonModal(item)}
+                                      style={{
+                                        border: 'none',
+                                        background: 'var(--primary)',
+                                        color: '#fff',
+                                        fontSize: '13px',
+                                        fontWeight: 600,
+                                        padding: '6px 14px',
+                                        borderRadius: '6px',
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '6px'
+                                      }}
+                                    >
+                                      <PlayCircle size={15} /> Xem Video
+                                    </button>
+                                  ) : (
+                                    <a
+                                      href={item.url}
+                                      onClick={(e) => {
+                                        if (!hasLessonAccess) {
+                                          e.preventDefault();
+                                          toast.error('Bạn cần phải đăng ký mua khóa học và thanh toán thành công mới có quyền truy cập tài liệu này!');
+                                        }
+                                      }}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      style={{
+                                        fontSize: '13px',
+                                        color: 'var(--primary)',
+                                        fontWeight: 600,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        textDecoration: 'none',
+                                        background: 'rgba(99, 102, 241, 0.1)',
+                                        padding: '6px 12px',
+                                        borderRadius: '6px'
+                                      }}
+                                    >
+                                      {item.type === 'pdf' ? 'Tải PDF' : 'Mở liên kết'} <ExternalLink size={14} />
+                                    </a>
+                                  )
+                                )}
+                              </div>
                             </div>
+
+                            {hasLessonAccess && isExpandedSummary && (
+                              <LessonAiSummaryCard
+                                lessonTitle={item.title}
+                                summaryDetail={lessonSummariesById[item.id] || null}
+                                summaryStatus={item.summary_status}
+                                isLoading={Boolean(loadingSummaryIds[item.id])}
+                                errorMessage={summaryErrorById[item.id] || null}
+                                onPracticeQuiz={() => handleNavigateToLessonQuiz(item)}
+                              />
+                            )}
                           </div>
                         );
                       })
@@ -941,7 +1117,7 @@ const CourseDetail: React.FC = () => {
       {/* Video Modal Player */}
       {selectedLessonModal && (
         <div className="modal-overlay" style={{ zIndex: 1000 }}>
-          <div className="modal-card" style={{ maxWidth: '800px', width: '95%', padding: '20px' }}>
+          <div className="modal-card" style={{ maxWidth: '860px', width: '95%', padding: '20px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div className="modal-header" style={{ marginBottom: '15px' }}>
               <div>
                 <h3 style={{ fontSize: '18px', margin: 0 }}>{selectedLessonModal.title}</h3>
@@ -973,6 +1149,17 @@ const CourseDetail: React.FC = () => {
                   <ExternalLink size={18} /> Mở tệp / Bài học ở cửa sổ mới
                 </a>
               </div>
+            )}
+
+            {hasLessonAccess && (hasLessonReadyAiSummary(selectedLessonModal) || selectedLessonModal.summary_status === 'processing' || Boolean(lessonSummariesById[selectedLessonModal.id])) && (
+              <LessonAiSummaryCard
+                lessonTitle={selectedLessonModal.title}
+                summaryDetail={lessonSummariesById[selectedLessonModal.id] || null}
+                summaryStatus={selectedLessonModal.summary_status}
+                isLoading={Boolean(loadingSummaryIds[selectedLessonModal.id])}
+                errorMessage={summaryErrorById[selectedLessonModal.id] || null}
+                onPracticeQuiz={() => handleNavigateToLessonQuiz(selectedLessonModal)}
+              />
             )}
           </div>
         </div>
