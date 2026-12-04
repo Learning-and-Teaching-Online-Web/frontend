@@ -2,19 +2,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Bot, Loader2, Send, X } from 'lucide-react';
 import advisorApi from '../services/advisorApi';
-import type { AdvisorChatMessage, AdvisorQuickReply, AdvisorSlots } from '../types/advisor.types';
+import type { AdvisorChatMessage, AdvisorChatRequest, AdvisorQuickReply, AdvisorSlots } from '../types/advisor.types';
 import {
+  ADVISOR_BASIC_MODE_LABEL,
   ADVISOR_MESSAGE_MAX_LENGTH,
   ADVISOR_STARTER_REPLIES,
   ADVISOR_WELCOME_MESSAGE,
   DEFAULT_ADVISOR_SLOTS,
+  buildChatRequest,
   createAdvisorMessageId,
+  extractLastCardIds,
+  formatRateLimitMessage,
+  getRetryAfterSeconds,
   isAdvisorMessageValid,
+  isRateLimitError,
   loadAdvisorSession,
   saveAdvisorSession,
   shouldSubmitOnKey,
-  toFriendlyAdvisorError,
-  trimHistory
+  shouldShowCards,
+  toAssistantMessage,
+  toFriendlyAdvisorError
 } from './advisorChat.helpers';
 import AdvisorCards from './advisor/AdvisorCards';
 import ChatMarkdown from './advisor/ChatMarkdown';
@@ -28,6 +35,11 @@ export interface AiChatWidgetViewProps {
   quickReplies: AdvisorQuickReply[];
   input: string;
   error?: string | null;
+  /** > 0: đang bị giới hạn tốc độ (429) ➜ khóa gửi và hiện đếm ngược. */
+  retryAfterSeconds?: number;
+  /** Có yêu cầu thất bại có thể gửi lại (lỗi mạng...). */
+  canRetry?: boolean;
+  onRetry?: () => void;
   onToggle: () => void;
   onInputChange: (value: string) => void;
   onSend: () => void;
@@ -41,6 +53,9 @@ export function AiChatWidgetView({
   quickReplies,
   input,
   error,
+  retryAfterSeconds = 0,
+  canRetry = false,
+  onRetry,
   onToggle,
   onInputChange,
   onSend,
@@ -60,7 +75,9 @@ export function AiChatWidgetView({
     }
   };
 
-  const canSend = !isLoading && isAdvisorMessageValid(input);
+  const rateLimited = retryAfterSeconds > 0;
+  const locked = isLoading || rateLimited;
+  const canSend = !locked && isAdvisorMessageValid(input);
 
   return (
     <div className="ai-chat-widget">
@@ -80,10 +97,11 @@ export function AiChatWidgetView({
             {messages.map((message) => (
               <div
                 key={message.id}
-                className={`ai-chat-message ai-chat-message-${message.role}${message.isError ? ' ai-chat-message-error' : ''}`}
+                className={`ai-chat-message ai-chat-message-${message.role}${message.isError ? ' ai-chat-message-error' : ''}${message.confidence === 'LOW' ? ' ai-chat-message-clarify' : ''}`}
               >
                 {message.role === 'assistant' && !message.isError ? <ChatMarkdown content={message.content} /> : message.content}
-                {message.cards && message.cards.length > 0 && <AdvisorCards cards={message.cards} />}
+                {message.cards && shouldShowCards(message) && <AdvisorCards cards={message.cards} />}
+                {message.basicMode && <div className="ai-chat-basic-mode">{ADVISOR_BASIC_MODE_LABEL}</div>}
               </div>
             ))}
             {isLoading && (
@@ -94,9 +112,14 @@ export function AiChatWidgetView({
             )}
           </div>
 
-          {error && (
+          {(rateLimited || error) && (
             <div className="ai-chat-error" role="alert">
-              {error}
+              <span>{rateLimited ? formatRateLimitMessage(retryAfterSeconds) : error}</span>
+              {!rateLimited && canRetry && onRetry && (
+                <button type="button" className="ai-chat-retry" onClick={onRetry} disabled={isLoading}>
+                  Thử lại
+                </button>
+              )}
             </div>
           )}
 
@@ -107,7 +130,7 @@ export function AiChatWidgetView({
                   key={`${reply.label}-${reply.message}`}
                   type="button"
                   className="ai-chat-quick-reply"
-                  disabled={isLoading}
+                  disabled={locked}
                   onClick={() => onQuickReply(reply)}
                 >
                   {reply.label}
@@ -180,47 +203,52 @@ export default function AiChatWidget() {
     saveAdvisorSession({ sessionId, slots, messages, lastCardIds });
   }, [sessionId, slots, messages, lastCardIds]);
 
-  const sendMessage = useCallback(
-    async (text: string) => {
-      if (isLoading || !isAdvisorMessageValid(text)) return;
-      const content = text.trim();
-      const history = trimHistory(messages);
+  const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
+  const [failedRequest, setFailedRequest] = useState<AdvisorChatRequest | null>(null);
 
+  useEffect(() => {
+    if (retryAfterSeconds <= 0) return undefined;
+    const timer = setInterval(() => setRetryAfterSeconds((value) => Math.max(0, value - 1)), 1000);
+    return () => clearInterval(timer);
+  }, [retryAfterSeconds > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Gửi một yêu cầu đã dựng sẵn (dùng cho cả gửi mới và "Thử lại"). */
+  const runRequest = useCallback(
+    async (request: AdvisorChatRequest) => {
       setError(null);
-      setInput('');
+      setFailedRequest(null);
       setQuickReplies([]);
-      setMessages((prev) => [...prev, { id: createAdvisorMessageId('user'), role: 'user', content }]);
       setIsLoading(true);
-
       try {
-        const response = await advisorApi.chat({
-          message: content,
-          history,
-          slots,
-          lastCardIds: lastCardIds.slice(0, 5),
-          sessionId
-        });
+        const response = await advisorApi.chat(request);
         setSessionId(response.sessionId);
         setSlots(response.slots);
-        setLastCardIds(response.cards.flatMap((card) => (card.kind === 'course' ? [card.course_id] : [])).slice(0, 5));
+        setLastCardIds(extractLastCardIds(response.cards));
         setQuickReplies(response.quick_replies);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: createAdvisorMessageId('bot'),
-            role: 'assistant',
-            content: response.reply,
-            cards: response.cards,
-            quickReplies: response.quick_replies
-          }
-        ]);
+        setMessages((prev) => [...prev, toAssistantMessage(response, createAdvisorMessageId('bot'))]);
       } catch (err) {
-        setError(toFriendlyAdvisorError(err));
+        if (isRateLimitError(err)) {
+          setRetryAfterSeconds(getRetryAfterSeconds(err));
+        } else {
+          setError(toFriendlyAdvisorError(err));
+        }
+        setFailedRequest(request);
       } finally {
         setIsLoading(false);
       }
     },
-    [isLoading, messages, slots, lastCardIds, sessionId]
+    []
+  );
+
+  const sendMessage = useCallback(
+    async (text: string) => {
+      if (isLoading || retryAfterSeconds > 0 || !isAdvisorMessageValid(text)) return;
+      const request = buildChatRequest({ message: text, messages, slots, lastCardIds, sessionId });
+      setInput('');
+      setMessages((prev) => [...prev, { id: createAdvisorMessageId('user'), role: 'user', content: request.message }]);
+      await runRequest(request);
+    },
+    [isLoading, retryAfterSeconds, messages, slots, lastCardIds, sessionId, runRequest]
   );
 
   return (
@@ -231,6 +259,9 @@ export default function AiChatWidget() {
       quickReplies={quickReplies}
       input={input}
       error={error}
+      retryAfterSeconds={retryAfterSeconds}
+      canRetry={failedRequest !== null}
+      onRetry={() => failedRequest && void runRequest(failedRequest)}
       onToggle={() => setIsOpen((open) => !open)}
       onInputChange={setInput}
       onSend={() => void sendMessage(input)}
