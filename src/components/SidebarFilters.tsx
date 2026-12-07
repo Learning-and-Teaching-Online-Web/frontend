@@ -1,10 +1,12 @@
 import React from 'react';
 import { Search, Star } from 'lucide-react';
+import { countCoursesByType, type CourseFilterType } from '../utils/courseType';
+import { extractCourseCategories, getCourseRatingBucket } from '../utils/courseFilters';
 import '../styles/SidebarFilters.css';
 
 export interface FilterState {
   search: string;
-  courseTypes: ('online' | 'offline')[];
+  courseTypes: CourseFilterType[];
   categories: string[];
   instructors: string[];
   priceTypes: ('free' | 'paid')[];
@@ -28,17 +30,9 @@ const SidebarFilters: React.FC<SidebarFiltersProps> = ({ filters, onFilterChange
   const categoryMap = React.useMemo(() => {
     const map: { [key: string]: number } = {};
     courses.forEach(c => {
-      const subjectName = c.subject || c.category;
-      if (subjectName) {
-        map[subjectName] = (map[subjectName] || 0) + 1;
-      }
-      if (Array.isArray(c.categories)) {
-        c.categories.forEach((cat: string) => {
-          if (cat && cat !== subjectName) {
-            map[cat] = (map[cat] || 0) + 1;
-          }
-        });
-      }
+      extractCourseCategories(c).forEach((cat) => {
+        map[cat] = (map[cat] || 0) + 1;
+      });
     });
     return map;
   }, [courses]);
@@ -112,8 +106,8 @@ const SidebarFilters: React.FC<SidebarFiltersProps> = ({ filters, onFilterChange
     return initialList;
   }, [filteredInstructors, instructorSearch, isInstExpanded, filters.instructors]);
 
-  const getTypeCount = (type: 'online' | 'offline') => {
-    return courses.filter(c => (c.type || 'online') === type).length;
+  const getTypeCount = (type: CourseFilterType) => {
+    return countCoursesByType(courses, type);
   };
 
   const getCategoryCount = (cat: string) => {
@@ -134,7 +128,7 @@ const SidebarFilters: React.FC<SidebarFiltersProps> = ({ filters, onFilterChange
   };
 
   const getRatingCount = (stars: number) => {
-    return courses.filter(c => Math.floor(c.rating || 5) === stars).length;
+    return courses.filter(c => getCourseRatingBucket(c.rating) === stars).length;
   };
 
   // Toggle checklist arrays
@@ -225,12 +219,12 @@ const SidebarFilters: React.FC<SidebarFiltersProps> = ({ filters, onFilterChange
               <input 
                 type="checkbox" 
                 className="filter-checkbox-input"
-                checked={filters.courseTypes?.includes('offline')}
-                onChange={() => handleCheckboxChange('courseTypes', 'offline')}
+                checked={filters.courseTypes?.includes('video')}
+                onChange={() => handleCheckboxChange('courseTypes', 'video')}
               />
-              <span>📹 Offline (Video bài giảng)</span>
+              <span>📹 Video bài giảng (tự học)</span>
             </div>
-            <span className="filter-checkbox-count">{getTypeCount('offline')}</span>
+            <span className="filter-checkbox-count">{getTypeCount('video')}</span>
           </label>
         </div>
       </div>

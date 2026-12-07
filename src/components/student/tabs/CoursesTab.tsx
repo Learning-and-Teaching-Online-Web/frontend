@@ -1,9 +1,16 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Clock, Star, Check } from 'lucide-react';
+import { BookOpen, Clock, Star, Check, PlayCircle, Radio } from 'lucide-react';
 import { toast } from 'react-toastify';
 import type { EnrolledCourse } from '../../../data/mockStudentData';
 import ReviewModal from '../ReviewModal';
+import {
+  countCoursesByType,
+  filterEnrolledCoursesBySubTab,
+  isVideoCourseType,
+  resolveLearnCourseAction,
+  type EnrolledCourseSubTab
+} from '../../../utils/courseType';
 import '../../../styles/student/CoursesTab.css';
 
 interface CoursesTabProps {
@@ -18,8 +25,16 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   onPay
 }) => {
   const navigate = useNavigate();
+  const [activeSubTab, setActiveSubTab] = useState<EnrolledCourseSubTab>('all');
   const [selectedCourseForReview, setSelectedCourseForReview] = useState<EnrolledCourse | null>(null);
   const [reviewedCourseIds, setReviewedCourseIds] = useState<Set<string>>(new Set());
+
+  const videoCount = useMemo(() => countCoursesByType(enrolledCourses, 'video'), [enrolledCourses]);
+  const onlineCount = useMemo(() => countCoursesByType(enrolledCourses, 'online'), [enrolledCourses]);
+  const displayedCourses = useMemo(
+    () => filterEnrolledCoursesBySubTab(enrolledCourses, activeSubTab),
+    [enrolledCourses, activeSubTab]
+  );
 
   const handleReviewSuccess = (bookingId: string) => {
     setReviewedCourseIds(prev => new Set(prev).add(bookingId));
@@ -33,10 +48,10 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       return { allowed: false, reason: 'Đã đánh giá' };
     }
 
-    const isOffline = course.type === 'offline';
+    const isVideo = isVideoCourseType(course.type);
     const isPaid = course.paymentStatus === 'paid' || course.bookingStatus === 'confirmed' || course.bookingStatus === 'completed';
 
-    if (isOffline) {
+    if (isVideo) {
       if (isPaid) {
         return { allowed: true };
       }
@@ -52,24 +67,70 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
   return (
     <div>
-      <div className="content-header">
+      <div className="content-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
         <h2>Khóa học của tôi</h2>
         <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Tổng số: {enrolledCourses.length} khóa học</span>
       </div>
 
-      {enrolledCourses.length > 0 ? (
+      {enrolledCourses.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            gap: '8px',
+            flexWrap: 'wrap',
+            marginBottom: '20px',
+            paddingBottom: '12px',
+            borderBottom: '1px solid var(--border-light)'
+          }}
+        >
+          {[
+            { id: 'all' as const, label: `Tất cả (${enrolledCourses.length})`, icon: null },
+            { id: 'video' as const, label: `Khóa học Video (${videoCount})`, icon: <PlayCircle size={15} /> },
+            { id: 'online' as const, label: `Lớp Online Live (${onlineCount})`, icon: <Radio size={15} /> }
+          ].map((tab) => {
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: isActive ? '1px solid var(--primary)' : '1px solid var(--border)',
+                  background: isActive ? 'var(--primary)' : '#ffffff',
+                  color: isActive ? '#ffffff' : 'var(--text-main)',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease'
+                }}
+              >
+                {tab.icon}
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {displayedCourses.length > 0 ? (
         <div className="courses-grid">
-          {enrolledCourses.map(course => {
+          {displayedCourses.map(course => {
             const reviewStatus = canReviewCourse(course);
             const isAlreadyReviewed = course.isReviewed || (course.booking_id && reviewedCourseIds.has(course.booking_id));
             const isUnpaid = course.paymentStatus === 'unpaid';
 
             return (
-              <div key={course.course_id} className="enrolled-course-card">
+              <div key={course.booking_id || course.course_id} className="enrolled-course-card">
                 <div className="enrolled-thumb-wrapper">
                   <img src={course.thumbnail} alt={course.title} className="enrolled-thumb" />
                   <span className="enrolled-subject-tag">
-                    {course.subject} ({course.type === 'offline' ? 'Offline' : 'Online'})
+                    {course.subject} ({isVideoCourseType(course.type) ? 'Video' : 'Online'})
+                    {course.courseStatus && course.courseStatus !== 'published' ? ' · Ngừng tuyển sinh' : ''}
                   </span>
                 </div>
 
@@ -96,7 +157,9 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                   <div className="enrolled-actions" style={{ flexWrap: 'wrap', gap: '8px' }}>
                     <span className="enrolled-next-session">
                       <Clock size={14} />
-                      Lớp tới: {course.nextSessionTime ? formatDate(course.nextSessionTime) : 'Chưa xếp lịch'}
+                      {isVideoCourseType(course.type)
+                        ? `Tự học theo tiến độ (${course.completedLessons}/${course.totalLessons} bài)`
+                        : `Lớp tới: ${course.nextSessionTime ? formatDate(course.nextSessionTime) : 'Chưa xếp lịch'}`}
                     </span>
 
                     <div style={{ display: 'flex', gap: '8px', width: '100%', justifyContent: 'flex-end', marginTop: '6px', flexWrap: 'wrap' }}>
@@ -188,15 +251,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                       <button
                         className="btn-learn"
                         onClick={() => {
-                          if (isUnpaid) {
-                            toast.error(`Bạn cần phải thanh toán học phí cho khóa "${course.title}" trước khi vào học!`);
+                          const action = resolveLearnCourseAction(course);
+                          if (!action.canNavigate) {
+                            toast.error(action.message);
                             return;
                           }
-                          if ((course.type as string) === 'offline' || (course.type as string) === 'video') {
-                            navigate(`/courses/${course.course_id}`);
-                          } else {
-                            toast.info(`Bắt đầu vào lớp: ${course.title}. Hệ thống LMS đang được tải...`);
-                          }
+                          navigate(action.path);
                         }}
                         style={isUnpaid ? { background: '#94a3b8', cursor: 'not-allowed' } : {}}
                       >
@@ -208,6 +268,10 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
               </div>
             );
           })}
+        </div>
+      ) : enrolledCourses.length > 0 ? (
+        <div style={{ textAlign: 'center', padding: '44px 16px', color: 'var(--text-muted)' }}>
+          Không có khóa học nào trong mục này.
         </div>
       ) : (
         <div style={{ textAlign: 'center', padding: '50px 0' }}>

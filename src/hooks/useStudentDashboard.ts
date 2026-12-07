@@ -18,6 +18,7 @@ import authStorage from '../utils/authStorage';
 import { quizApi } from '../services/quizApi';
 import axiosClient from '../services/axiosClient';
 import type { StudentClassRequest } from '../components/student/tabs/ClassRequestsTab';
+import { shouldDisplayEnrolledCourse } from '../utils/courseType';
 import { mapScheduleToDisplayItem, type RawSchedule, type ScheduleDisplayItem } from './sessionMapper';
 import type { QuizPrefillContext } from '../components/student/tabs/QuizzesTab';
 
@@ -116,7 +117,7 @@ export const useStudentDashboard = () => {
       booking_id: b.booking_id,
       type: b.course?.type || 'online',
       title: b.course?.title || 'Khóa học',
-      subject: b.course?.subject || 'Môn học',
+      subject: b.course?.subject_relation?.name || b.course?.subject || 'Môn học',
       instructor: b.course?.tutor?.full_name || b.course?.tutor?.user?.full_name || 'Gia sư',
       thumbnail: b.course?.thumbnail_url || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500&auto=format&fit=crop&q=60',
       progress,
@@ -125,6 +126,7 @@ export const useStudentDashboard = () => {
       nextSessionTime: upcomingSchedule?.start_time || b.schedule?.start_time || undefined,
       bookingStatus: b.status,
       paymentStatus: b.payment_status,
+      courseStatus: b.course?.status,
       isReviewed: hasReview
     };
   };
@@ -133,7 +135,15 @@ export const useStudentDashboard = () => {
     const sessions: ClassSession[] = [];
 
     for (const b of bookings) {
-      if (b.status === 'cancelled') continue;
+      if (
+        !shouldDisplayEnrolledCourse({
+          bookingStatus: b.status,
+          paymentStatus: b.payment_status,
+          courseStatus: b.course?.status
+        })
+      ) {
+        continue;
+      }
       if ((b.course?.type || 'online') !== 'online') continue;
 
       const hasReview = Array.isArray(b.reviews) ? b.reviews.length > 0 : !!b.reviews;
@@ -291,7 +301,9 @@ export const useStudentDashboard = () => {
         // 2. Fetch Bookings (for Enrolled Courses & Class Sessions)
         const bookingsRes = await bookingApi.getMyBookings();
         if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
-          const mappedCourses = bookingsRes.data.map(mapBookingToEnrolledCourse);
+          const mappedCourses = bookingsRes.data
+            .map(mapBookingToEnrolledCourse)
+            .filter(shouldDisplayEnrolledCourse);
           setEnrolledCourses(mappedCourses);
 
           const mappedSessions = mapBookingsToClassSessions(bookingsRes.data);
@@ -494,7 +506,9 @@ export const useStudentDashboard = () => {
         await fetchWalletData();
         const bookingsRes = await bookingApi.getMyBookings();
         if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
-          const mappedCourses = bookingsRes.data.map(mapBookingToEnrolledCourse);
+          const mappedCourses = bookingsRes.data
+            .map(mapBookingToEnrolledCourse)
+            .filter(shouldDisplayEnrolledCourse);
           setEnrolledCourses(mappedCourses);
 
           const mappedSessions = mapBookingsToClassSessions(bookingsRes.data);

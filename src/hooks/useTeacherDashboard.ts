@@ -8,6 +8,7 @@ import { authApi } from '../services/authApi';
 import authStorage from '../utils/authStorage';
 import axiosClient from '../services/axiosClient';
 import type { CourseLessonItem } from '../types/lessonSummary.types';
+import { normalizeCourseFilterType, type CourseFilterType } from '../utils/courseType';
 
 export function hasProcessingLessonSummary(lessons: CourseLessonItem[]): boolean {
   return lessons.some((lesson) => lesson.summary_status === 'processing');
@@ -133,7 +134,7 @@ export const useTeacherDashboard = () => {
   const [newCourseTitle, setNewCourseTitle] = useState('');
   const [newCourseSubject, setNewCourseSubject] = useState('Lập trình & Web');
   const [newCoursePrice, setNewCoursePrice] = useState(300000);
-  const [newCourseType, setNewCourseType] = useState<'online' | 'offline'>('online');
+  const [newCourseType, setNewCourseType] = useState<CourseFilterType>('online');
   const [newCourseStartDate, setNewCourseStartDate] = useState('');
   const [newCourseEndDate, setNewCourseEndDate] = useState('');
   const [newCourseDurationMonths, setNewCourseDurationMonths] = useState<number>(3);
@@ -376,7 +377,7 @@ export const useTeacherDashboard = () => {
     setNewCourseTitle(course.title || '');
     setNewCourseSubject(course.subject || 'Lập trình & Web');
     setNewCoursePrice(Number(course.price) || 300000);
-    setNewCourseType(course.type || 'online');
+    setNewCourseType(normalizeCourseFilterType(course.type));
     setNewCourseStartDate(course.start_date ? course.start_date.split('T')[0] : '');
     setNewCourseEndDate(course.end_date ? course.end_date.split('T')[0] : '');
     setNewCourseDurationMonths(course.duration_months || 3);
