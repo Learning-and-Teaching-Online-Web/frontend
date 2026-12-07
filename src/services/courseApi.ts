@@ -222,5 +222,18 @@ export const courseApi = {
   deleteComment: async (commentId: string) => {
     const response = await axiosClient.delete(`/courses/comments/${commentId}`);
     return response.data;
+  },
+
+  // Student lesson progress (Option 1: manual lesson completion)
+  getProgress: async (courseId: string) => {
+    const response = await axiosClient.get(`/courses/${courseId}/progress`);
+    return response.data;
+  },
+
+  updateLessonProgress: async (courseId: string, lessonId: string, isCompleted: boolean) => {
+    const response = await axiosClient.post(`/courses/${courseId}/lessons/${lessonId}/progress`, {
+      is_completed: isCompleted
+    });
+    return response.data;
   }
 };

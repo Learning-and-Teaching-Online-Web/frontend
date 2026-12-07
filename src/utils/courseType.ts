@@ -78,3 +78,15 @@ export function shouldDisplayEnrolledCourse(course: {
   return true;
 }
 
+export type EnrolledCourseSubTab = 'all' | 'video' | 'online';
+
+export function filterEnrolledCoursesBySubTab<T extends { type?: string | null }>(
+  courses: ReadonlyArray<T>,
+  subTab: EnrolledCourseSubTab
+): T[] {
+  if (subTab === 'all') {
+    return [...courses];
+  }
+  return courses.filter((course) => normalizeCourseFilterType(course.type) === subTab);
+}
+

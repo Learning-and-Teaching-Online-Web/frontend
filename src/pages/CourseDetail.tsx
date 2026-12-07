@@ -29,6 +29,8 @@ const CourseDetail: React.FC = () => {
   const [loadingSummaryIds, setLoadingSummaryIds] = useState<Record<string, boolean>>({});
   const [summaryErrorById, setSummaryErrorById] = useState<Record<string, string>>({});
   const [expandedSummaryLessonIds, setExpandedSummaryLessonIds] = useState<Record<string, boolean>>({});
+  const [completedLessonIds, setCompletedLessonIds] = useState<string[]>([]);
+  const [updatingProgressLessonId, setUpdatingProgressLessonId] = useState<string | null>(null);
 
   const getEmbedUrl = (url: string) => {
     if (!url) return null;
@@ -70,12 +72,43 @@ const CourseDetail: React.FC = () => {
     myBooking?.payment_status === 'paid' ||
     myBooking?.status === 'confirmed' ||
     myBooking?.status === 'completed';
+  const isStudentProgressEligible = userRole === 'student' && (Boolean(course?.isFree) || isPaid);
   const hasLessonAccess = canAccessLessonAiContent({
     isFree: Boolean(course?.isFree),
     isPaid,
     isAuthor,
     isAdmin
   });
+
+  const handleToggleLessonProgress = async (lessonItem: any) => {
+    const lessonId = String(lessonItem?.id || lessonItem?.lesson_id || '');
+    if (!courseId || !lessonId || updatingProgressLessonId === lessonId) return;
+    if (!isStudentProgressEligible) {
+      toast.error('Bạn cần đăng ký khóa học bằng tài khoản học viên để lưu tiến độ.');
+      return;
+    }
+
+    const currentlyCompleted = completedLessonIds.includes(lessonId);
+    const nextCompleted = !currentlyCompleted;
+    try {
+      setUpdatingProgressLessonId(lessonId);
+      const res = await courseApi.updateLessonProgress(courseId, lessonId, nextCompleted);
+      if (res?.success && res.data && Array.isArray(res.data.completed_lesson_ids)) {
+        setCompletedLessonIds(res.data.completed_lesson_ids);
+      } else {
+        setCompletedLessonIds((prev) =>
+          nextCompleted ? [...new Set([...prev, lessonId])] : prev.filter((id) => id !== lessonId)
+        );
+      }
+      toast.success(
+        nextCompleted ? 'Đã đánh dấu hoàn thành bài học!' : 'Đã bỏ đánh dấu hoàn thành.'
+      );
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Không thể cập nhật tiến độ bài học.');
+    } finally {
+      setUpdatingProgressLessonId(null);
+    }
+  };
 
   const fetchLessonSummary = async (lessonId: string) => {
     if (!courseId || !lessonId || lessonSummariesById[lessonId] || loadingSummaryIds[lessonId]) {
@@ -240,6 +273,20 @@ const CourseDetail: React.FC = () => {
           // Check enrollment status after course is loaded
           if (isAuthenticated) {
             await checkEnrollmentStatus(res.data.type || 'online');
+            if (authStorage.getUserRole() === 'student') {
+              try {
+                const progressRes = await courseApi.getProgress(courseId);
+                if (
+                  progressRes?.success &&
+                  progressRes.data &&
+                  Array.isArray(progressRes.data.completed_lesson_ids)
+                ) {
+                  setCompletedLessonIds(progressRes.data.completed_lesson_ids);
+                }
+              } catch (progressErr) {
+                console.error('Error fetching course progress:', progressErr);
+              }
+            }
           }
         } else {
           setCourse(null);
@@ -677,11 +724,58 @@ const CourseDetail: React.FC = () => {
                     <h4 style={{ fontSize: '18px', borderBottom: '1px solid var(--border)', paddingBottom: '8px', marginBottom: '12px' }}>
                       Danh sách Bài giảng & Tài liệu học tập ({course.curriculum?.length || 0} bài)
                     </h4>
+                    {isStudentProgressEligible && course.curriculum && course.curriculum.length > 0 && (
+                      (() => {
+                        const totalLessons = course.curriculum.length;
+                        const doneCount = course.curriculum.filter((item: any) =>
+                          completedLessonIds.includes(String(item.id || ''))
+                        ).length;
+                        const percent = totalLessons > 0 ? Math.round((doneCount / totalLessons) * 100) : 0;
+                        return (
+                          <div
+                            style={{
+                              background: '#f8fafc',
+                              border: '1px solid var(--border)',
+                              borderRadius: '10px',
+                              padding: '12px 16px',
+                              marginBottom: '14px'
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontSize: '13px',
+                                fontWeight: 600,
+                                marginBottom: '8px',
+                                color: '#1e293b'
+                              }}
+                            >
+                              <span>Tiến độ hoàn thành: {doneCount}/{totalLessons} bài giảng</span>
+                              <span style={{ color: 'var(--primary)' }}>{percent}%</span>
+                            </div>
+                            <div style={{ height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  width: `${percent}%`,
+                                  height: '100%',
+                                  background: 'linear-gradient(90deg, #ff7a3d, #10b981)',
+                                  transition: 'width 0.25s ease'
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()
+                    )}
                     {course.curriculum && course.curriculum.length > 0 ? (
                       course.curriculum.map((item: any, i: number) => {
                         const embedUrl = getEmbedUrl(item.url);
                         const hasReadySummary = hasLessonReadyAiSummary(item);
                         const isExpandedSummary = Boolean(expandedSummaryLessonIds[item.id]);
+                        const isLessonCompleted = completedLessonIds.includes(String(item.id || ''));
+                        const isTogglingProgress = updatingProgressLessonId === String(item.id || '');
                         return (
                           <div
                             key={item.id || i}
@@ -761,6 +855,30 @@ const CourseDetail: React.FC = () => {
                               </div>
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                {isStudentProgressEligible && (
+                                  <button
+                                    type="button"
+                                    disabled={isTogglingProgress}
+                                    onClick={() => handleToggleLessonProgress(item)}
+                                    style={{
+                                      border: isLessonCompleted ? '1px solid #10b981' : '1px solid #cbd5e1',
+                                      background: isLessonCompleted ? '#ecfdf5' : '#ffffff',
+                                      color: isLessonCompleted ? '#047857' : '#475569',
+                                      fontSize: '12.5px',
+                                      fontWeight: 600,
+                                      padding: '6px 11px',
+                                      borderRadius: '6px',
+                                      cursor: isTogglingProgress ? 'not-allowed' : 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px'
+                                    }}
+                                  >
+                                    <CheckCircle2 size={14} />
+                                    {isLessonCompleted ? 'Đã hoàn thành' : 'Đánh dấu đã học'}
+                                  </button>
+                                )}
+
                                 {hasLessonAccess && (hasReadySummary || item.summary_status === 'processing') && (
                                   <button
                                     type="button"
@@ -1126,7 +1244,37 @@ const CourseDetail: React.FC = () => {
                   <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>{selectedLessonModal.description}</p>
                 )}
               </div>
-              <button onClick={() => setSelectedLessonModal(null)} className="btn-close" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {isStudentProgressEligible && (() => {
+                  const modalLessonId = String(selectedLessonModal.id || '');
+                  const isDone = completedLessonIds.includes(modalLessonId);
+                  const isBusy = updatingProgressLessonId === modalLessonId;
+                  return (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleToggleLessonProgress(selectedLessonModal)}
+                      style={{
+                        border: isDone ? '1px solid #10b981' : '1px solid #cbd5e1',
+                        background: isDone ? '#ecfdf5' : '#ffffff',
+                        color: isDone ? '#047857' : '#334155',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        cursor: isBusy ? 'not-allowed' : 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <CheckCircle2 size={15} />
+                      {isDone ? 'Đã hoàn thành' : 'Đánh dấu đã học'}
+                    </button>
+                  );
+                })()}
+                <button onClick={() => setSelectedLessonModal(null)} className="btn-close" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
+              </div>
             </div>
 
             {getEmbedUrl(selectedLessonModal.url) ? (

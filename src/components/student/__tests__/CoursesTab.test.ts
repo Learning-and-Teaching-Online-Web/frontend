@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveLearnCourseAction, shouldDisplayEnrolledCourse } from '../../../utils/courseType';
+import {
+  filterEnrolledCoursesBySubTab,
+  resolveLearnCourseAction,
+  shouldDisplayEnrolledCourse
+} from '../../../utils/courseType';
 
 describe('CoursesTab resolveLearnCourseAction', () => {
   it('chặn vào học nếu khóa học chưa thanh toán', () => {
@@ -91,5 +95,20 @@ describe('shouldDisplayEnrolledCourse', () => {
         courseStatus: 'published'
       })
     ).toBe(true);
+  });
+});
+
+describe('filterEnrolledCoursesBySubTab', () => {
+  it('lọc đúng danh sách theo 2 sub-tab Video và Online Live', () => {
+    const items = [
+      { id: '1', type: 'video' },
+      { id: '2', type: 'online' },
+      { id: '3', type: 'offline' },
+      { id: '4' }
+    ];
+
+    expect(filterEnrolledCoursesBySubTab(items, 'all').map((c) => c.id)).toEqual(['1', '2', '3', '4']);
+    expect(filterEnrolledCoursesBySubTab(items, 'video').map((c) => c.id)).toEqual(['1', '3']);
+    expect(filterEnrolledCoursesBySubTab(items, 'online').map((c) => c.id)).toEqual(['2', '4']);
   });
 });
