@@ -56,7 +56,7 @@ export const adminApi = {
   },
 
   // 5. Payment & Payouts management
-  getTransactions: async (params: { page?: number; limit?: number }) => {
+  getTransactions: async (params: { search?: string; page?: number; limit?: number }) => {
     const response = await axiosClient.get('/admin/transactions', { params });
     return response.data;
   },
