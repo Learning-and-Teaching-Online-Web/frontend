@@ -38,3 +38,43 @@ export function filterCoursesByTypes<T extends { type?: string | null }>(
   return courses.filter((course) => selectedTypes.includes(normalizeCourseFilterType(course.type)));
 }
 
+export function resolveLearnCourseAction(course: {
+  course_id?: string;
+  title: string;
+  paymentStatus?: string;
+}): { canNavigate: true; path: string } | { canNavigate: false; message: string } {
+  if (course.paymentStatus === 'unpaid') {
+    return {
+      canNavigate: false,
+      message: `Bạn cần phải thanh toán học phí cho khóa "${course.title}" trước khi vào học!`
+    };
+  }
+  if (!course.course_id) {
+    return {
+      canNavigate: false,
+      message: 'Không tìm thấy thông tin khóa học để mở.'
+    };
+  }
+  return {
+    canNavigate: true,
+    path: `/courses/${course.course_id}`
+  };
+}
+
+export function shouldDisplayEnrolledCourse(course: {
+  bookingStatus?: string;
+  paymentStatus?: string;
+  courseStatus?: string;
+}): boolean {
+  if (course.bookingStatus === 'cancelled') {
+    return false;
+  }
+
+  const isPaid = course.paymentStatus === 'paid' || course.bookingStatus === 'completed';
+  if (course.courseStatus && course.courseStatus !== 'published' && !isPaid) {
+    return false;
+  }
+
+  return true;
+}
+

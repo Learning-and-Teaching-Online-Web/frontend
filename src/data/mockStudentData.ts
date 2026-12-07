@@ -28,6 +28,7 @@ export interface EnrolledCourse {
   nextSessionTime?: string;
   bookingStatus?: string;
   paymentStatus?: string;
+  courseStatus?: string;
   isReviewed?: boolean;
   attendanceStatus?: 'present' | 'late' | 'absent' | 'excused';
   attendanceFirstJoinedAt?: string | null;
@@ -52,6 +53,7 @@ export interface ClassSession {
   roomId?: string;
   bookingStatus?: string;
   paymentStatus?: string;
+  courseStatus?: string;
   isReviewed?: boolean;
   attendanceStatus?: 'present' | 'late' | 'absent' | 'excused';
   attendanceFirstJoinedAt?: string | null;

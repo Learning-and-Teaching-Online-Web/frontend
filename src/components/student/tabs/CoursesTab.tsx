@@ -4,7 +4,7 @@ import { BookOpen, Clock, Star, Check } from 'lucide-react';
 import { toast } from 'react-toastify';
 import type { EnrolledCourse } from '../../../data/mockStudentData';
 import ReviewModal from '../ReviewModal';
-import { isVideoCourseType } from '../../../utils/courseType';
+import { isVideoCourseType, resolveLearnCourseAction } from '../../../utils/courseType';
 import '../../../styles/student/CoursesTab.css';
 
 interface CoursesTabProps {
@@ -66,11 +66,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             const isUnpaid = course.paymentStatus === 'unpaid';
 
             return (
-              <div key={course.course_id} className="enrolled-course-card">
+              <div key={course.booking_id || course.course_id} className="enrolled-course-card">
                 <div className="enrolled-thumb-wrapper">
                   <img src={course.thumbnail} alt={course.title} className="enrolled-thumb" />
                   <span className="enrolled-subject-tag">
                     {course.subject} ({isVideoCourseType(course.type) ? 'Video' : 'Online'})
+                    {course.courseStatus && course.courseStatus !== 'published' ? ' · Ngừng tuyển sinh' : ''}
                   </span>
                 </div>
 
@@ -189,15 +190,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                       <button
                         className="btn-learn"
                         onClick={() => {
-                          if (isUnpaid) {
-                            toast.error(`Bạn cần phải thanh toán học phí cho khóa "${course.title}" trước khi vào học!`);
+                          const action = resolveLearnCourseAction(course);
+                          if (!action.canNavigate) {
+                            toast.error(action.message);
                             return;
                           }
-                          if (isVideoCourseType(course.type)) {
-                            navigate(`/courses/${course.course_id}`);
-                          } else {
-                            toast.info(`Bắt đầu vào lớp: ${course.title}. Hệ thống LMS đang được tải...`);
-                          }
+                          navigate(action.path);
                         }}
                         style={isUnpaid ? { background: '#94a3b8', cursor: 'not-allowed' } : {}}
                       >
