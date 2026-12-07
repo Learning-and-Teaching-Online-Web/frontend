@@ -6,6 +6,7 @@ import SidebarFilters from '../components/SidebarFilters';
 import type { FilterState } from '../components/SidebarFilters';
 import CourseCard from '../components/CourseCard';
 import { normalizeCourseFilterType } from '../utils/courseType';
+import { matchesCourseCategories, matchesCourseRatings } from '../utils/courseFilters';
 import '../styles/CourseList.css';
 
 const CourseList: React.FC = () => {
@@ -69,11 +70,8 @@ const CourseList: React.FC = () => {
         if (!filters.courseTypes.includes(courseType)) return false;
       }
 
-      // Categories (OR logic: match any of the selected categories)
-      if (filters.categories.length > 0) {
-        const hasMatchingCat = course.categories.some((cat: string) => filters.categories.includes(cat));
-        if (!hasMatchingCat) return false;
-      }
+      // Categories (OR logic: match subject or any tag in selected categories)
+      if (!matchesCourseCategories(course, filters.categories)) return false;
 
       // Instructors
       if (filters.instructors.length > 0) {
@@ -88,9 +86,7 @@ const CourseList: React.FC = () => {
       }
 
       // Ratings
-      if (filters.ratings.length > 0) {
-        if (!filters.ratings.includes(course.rating)) return false;
-      }
+      if (!matchesCourseRatings(course, filters.ratings)) return false;
 
       // Levels
       if (filters.levels.length > 0) {
@@ -170,7 +166,8 @@ const CourseList: React.FC = () => {
                   type="text"
                   placeholder="Tìm kiếm khóa học..."
                   className="search-input"
-                  onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+                  value={filters.search}
+                  onChange={(e) => handleFilterChange({ ...filters, search: e.target.value })}
                 />
                 {/* Sort */}
                 <select
