@@ -5,6 +5,7 @@ import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
 import SidebarFilters from '../components/SidebarFilters';
 import type { FilterState } from '../components/SidebarFilters';
 import CourseCard from '../components/CourseCard';
+import { normalizeCourseFilterType } from '../utils/courseType';
 import '../styles/CourseList.css';
 
 const CourseList: React.FC = () => {
@@ -28,7 +29,7 @@ const CourseList: React.FC = () => {
     const fetchCourses = async () => {
       try {
         setIsLoading(true);
-        const res = await courseApi.getAll();
+        const res = await courseApi.getAll({ limit: 200 });
         if (res && res.success && Array.isArray(res.data)) {
           const mapped = res.data.map(mapBackendCourseToFrontend);
           setCourses(mapped);
@@ -62,9 +63,9 @@ const CourseList: React.FC = () => {
         if (!matchesTitle && !matchesDesc) return false;
       }
 
-      // Course Type (Online / Offline)
+      // Course Type (Online Live / Video tự học)
       if (filters.courseTypes && filters.courseTypes.length > 0) {
-        const courseType = course.type || 'online';
+        const courseType = normalizeCourseFilterType(course.type);
         if (!filters.courseTypes.includes(courseType)) return false;
       }
 

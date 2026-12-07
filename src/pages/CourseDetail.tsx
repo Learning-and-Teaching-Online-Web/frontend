@@ -13,6 +13,7 @@ import {
   buildLessonQuizPracticeRoute
 } from '../components/student/LessonAiSummaryCard';
 import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
+import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
 import '../styles/CourseDetail.css';
 
 const CourseDetail: React.FC = () => {
@@ -186,7 +187,7 @@ const CourseDetail: React.FC = () => {
           return;
         }
         const isPaid = booking.payment_status === 'paid' || booking.status === 'confirmed' || booking.status === 'completed';
-        if (courseType === 'online') {
+        if (!isVideoCourseType(courseType)) {
           if (booking.status === 'completed') {
             setEnrollmentStatus({ canComment: true, reason: '' });
           } else {
@@ -196,13 +197,13 @@ const CourseDetail: React.FC = () => {
             });
           }
         } else {
-          // offline
+          // video (hoặc offline legacy)
           if (isPaid) {
             setEnrollmentStatus({ canComment: true, reason: '' });
           } else {
             setEnrollmentStatus({
               canComment: false,
-              reason: 'Bạn cần mua/thanh toán khóa học Offline thành công mới có thể bình luận & đánh giá.'
+              reason: 'Bạn cần mua/thanh toán khóa học Video thành công mới có thể bình luận & đánh giá.'
             });
           }
         }
@@ -473,10 +474,10 @@ const CourseDetail: React.FC = () => {
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
               <span className="detail-category-tag">{course.subject}</span>
               <span className="detail-category-tag" style={{
-                background: course.type === 'offline' ? '#fef3c7' : '#e0e7ff',
-                color: course.type === 'offline' ? '#d97706' : '#4338ca'
+                background: isVideoCourseType(course.type) ? '#fef3c7' : '#e0e7ff',
+                color: isVideoCourseType(course.type) ? '#d97706' : '#4338ca'
               }}>
-                {course.type === 'offline' ? '📹 Offline (Video có sẵn)' : '🔴 Online (Live trực tuyến)'}
+                {getCourseTypeDetailLabel(course.type)}
               </span>
             </div>
             <div className="detail-tutor-meta">
@@ -620,12 +621,12 @@ const CourseDetail: React.FC = () => {
             <div className="tab-content">
               {activeTab === 'overview' && (
                 <div>
-                  {course.type === 'offline' && (
+                  {isVideoCourseType(course.type) && (
                     <div style={{ padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', marginBottom: '16px', color: '#92400e', fontSize: '14px', lineHeight: 1.5 }}>
-                      <strong>📹 Khóa học Video Offline:</strong> Bạn có thể truy cập toàn bộ Video bài giảng và Tài liệu học tập bên dưới để tự học mọi lúc mọi nơi theo tiến độ cá nhân.
+                      <strong>📹 Khóa học Video tự học:</strong> Bạn có thể truy cập toàn bộ Video bài giảng và Tài liệu học tập bên dưới để tự học mọi lúc mọi nơi theo tiến độ cá nhân.
                     </div>
                   )}
-                  {course.type === 'online' && (
+                  {!isVideoCourseType(course.type) && (
                     <div style={{ padding: '12px 16px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', marginBottom: '16px', color: '#1e40af', fontSize: '14px', lineHeight: 1.5 }}>
                       <strong>🔴 Lớp Online Live:</strong> Học viên tham gia tương tác trực tuyến trực tiếp với Gia sư theo thời gian biểu hẹn trước.
                     </div>

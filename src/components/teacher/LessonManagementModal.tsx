@@ -16,6 +16,7 @@ import {
   FileText
 } from 'lucide-react';
 import type { CourseLessonItem, LessonSummaryStatus } from '../../types/lessonSummary.types';
+import { isVideoCourseType } from '../../utils/courseType';
 
 export interface LessonCourseSummaryTarget {
   course_id: string;
@@ -173,9 +174,9 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
       <div className="modal-card" style={{ maxWidth: '880px', width: '95%' }}>
         <div className="modal-header">
           <div>
-            <h3>Quản lý Bài giảng Video (Khóa Offline)</h3>
+            <h3>Quản lý Bài giảng Video</h3>
             <span style={{ fontSize: '13px', color: 'var(--text-light)', fontWeight: 500 }}>
-              Khóa học: <strong>{selectedCourse.title}</strong> ({selectedCourse.type === 'offline' ? 'Offline Video' : 'Online Live'})
+              Khóa học: <strong>{selectedCourse.title}</strong> ({isVideoCourseType(selectedCourse.type) ? 'Video tự học' : 'Online Live'})
             </span>
           </div>
           <button onClick={onClose} className="btn-close"><X size={20} /></button>

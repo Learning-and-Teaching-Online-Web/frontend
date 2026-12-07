@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Clock, Users, ChevronRight, Star } from 'lucide-react';
+import { getCourseTypeBadgeLabel, isVideoCourseType } from '../utils/courseType';
 import '../styles/CourseCard.css';
 
 interface CourseCardProps {
@@ -24,7 +25,7 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, layout }) => {
     );
   };
 
-  const isOffline = course.type === 'offline';
+  const isVideo = isVideoCourseType(course.type);
   const formatPrice = (val: number) => {
     if (!val || val === 0) return 'Free';
     return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val);
@@ -48,12 +49,12 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, layout }) => {
             fontSize: '11px',
             fontWeight: 700,
             color: '#fff',
-            background: isOffline ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #6366f1, #4f46e5)',
+            background: isVideo ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #6366f1, #4f46e5)',
             boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
             zIndex: 2
           }}
         >
-          {isOffline ? '📹 Offline (Video)' : '🔴 Online (Live)'}
+          {getCourseTypeBadgeLabel(course.type)}
         </span>
       </Link>
 
@@ -79,7 +80,7 @@ const CourseCard: React.FC<CourseCardProps> = ({ course, layout }) => {
         <div className="card-meta">
           <div className="meta-item">
             <Clock size={15} className="text-primary" />
-            <span>{isOffline ? `${course.lessonsCount || 1} Bài giảng video` : course.duration}</span>
+            <span>{isVideo ? `${course.lessonsCount || 0} Bài giảng video` : course.duration}</span>
           </div>
           <div className="meta-item">
             <Users size={15} />

@@ -4,6 +4,7 @@ import { BookOpen, Clock, Star, Check } from 'lucide-react';
 import { toast } from 'react-toastify';
 import type { EnrolledCourse } from '../../../data/mockStudentData';
 import ReviewModal from '../ReviewModal';
+import { isVideoCourseType } from '../../../utils/courseType';
 import '../../../styles/student/CoursesTab.css';
 
 interface CoursesTabProps {
@@ -33,10 +34,10 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       return { allowed: false, reason: 'Đã đánh giá' };
     }
 
-    const isOffline = course.type === 'offline';
+    const isVideo = isVideoCourseType(course.type);
     const isPaid = course.paymentStatus === 'paid' || course.bookingStatus === 'confirmed' || course.bookingStatus === 'completed';
 
-    if (isOffline) {
+    if (isVideo) {
       if (isPaid) {
         return { allowed: true };
       }
@@ -69,7 +70,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 <div className="enrolled-thumb-wrapper">
                   <img src={course.thumbnail} alt={course.title} className="enrolled-thumb" />
                   <span className="enrolled-subject-tag">
-                    {course.subject} ({course.type === 'offline' ? 'Offline' : 'Online'})
+                    {course.subject} ({isVideoCourseType(course.type) ? 'Video' : 'Online'})
                   </span>
                 </div>
 
@@ -192,7 +193,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                             toast.error(`Bạn cần phải thanh toán học phí cho khóa "${course.title}" trước khi vào học!`);
                             return;
                           }
-                          if ((course.type as string) === 'offline' || (course.type as string) === 'video') {
+                          if (isVideoCourseType(course.type)) {
                             navigate(`/courses/${course.course_id}`);
                           } else {
                             toast.info(`Bắt đầu vào lớp: ${course.title}. Hệ thống LMS đang được tải...`);

@@ -17,7 +17,7 @@ export interface StudentProfile {
 export interface EnrolledCourse {
   course_id: string;
   booking_id?: string;
-  type?: 'online' | 'offline';
+  type?: 'online' | 'video' | 'offline';
   title: string;
   subject: string;
   instructor: string;
@@ -40,7 +40,7 @@ export interface ClassSession {
   schedule_id?: string;
   booking_id?: string;
   course_id?: string;
-  type?: 'online' | 'offline';
+  type?: 'online' | 'video' | 'offline';
   courseTitle: string;
   sessionTitle?: string;
   tutorName: string;
