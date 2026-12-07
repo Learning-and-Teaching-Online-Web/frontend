@@ -26,6 +26,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   border-bottom: 1px solid var(--border);
   padding-bottom: 16px;
 }
@@ -38,16 +40,97 @@
 .control-bar-right {
   display: flex;
   align-items: center;
-  gap: 20px;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.sort-select {
-  padding: 8px 12px;
+.control-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 260px;
+  max-width: 100%;
+}
+
+.control-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: var(--transition);
+}
+
+.control-search-input {
+  width: 100%;
+  height: 38px;
+  padding: 8px 34px 8px 36px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   outline: none;
   font-size: 14px;
+  color: var(--text-dark);
   background-color: #ffffff;
+  transition: var(--transition);
+}
+
+.control-search-input::placeholder {
+  color: var(--text-light);
+}
+
+.control-search-input:hover {
+  border-color: #cbd5e1;
+}
+
+.control-search-input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(255, 122, 61, 0.14);
+}
+
+.control-search-box:focus-within .control-search-icon {
+  color: var(--primary);
+}
+
+.control-search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.control-search-clear:hover {
+  background: #e2e8f0;
+  color: var(--text-dark);
+}
+
+.sort-select {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  font-size: 14px;
+  color: var(--text-dark);
+  background-color: #ffffff;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.sort-select:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(255, 122, 61, 0.14);
 }
 
 .layout-toggle-buttons {
@@ -56,8 +139,8 @@
 }
 
 .layout-btn {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   display: flex;
@@ -89,6 +172,14 @@
 }
 
 @media (max-width: 768px) {
+  .control-bar-right {
+    width: 100%;
+  }
+
+  .control-search-box {
+    width: 100%;
+  }
+
   .course-grid {
     grid-template-columns: 1fr;
   }

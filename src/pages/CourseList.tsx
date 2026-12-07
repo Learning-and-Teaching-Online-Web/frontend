@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Grid, List, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { Grid, List, ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
 import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
 import SidebarFilters from '../components/SidebarFilters';
 import type { FilterState } from '../components/SidebarFilters';
 import CourseCard from '../components/CourseCard';
+import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from '../hooks/useDebouncedValue';
 import { normalizeCourseFilterType } from '../utils/courseType';
 import { matchesCourseCategories, matchesCourseRatings } from '../utils/courseFilters';
 import '../styles/CourseList.css';
@@ -25,6 +26,12 @@ const CourseList: React.FC = () => {
     ratings: [],
     levels: []
   });
+
+  const debouncedSearch = useDebouncedValue(filters.search, SEARCH_DEBOUNCE_MS);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearch]);
 
   useEffect(() => {
     const fetchCourses = async () => {
@@ -55,10 +62,10 @@ const CourseList: React.FC = () => {
 
   // 1. Filter courses
   const filteredCourses = useMemo(() => {
+    const query = debouncedSearch.trim().toLowerCase();
     return courses.filter(course => {
-      // Search text
-      if (filters.search) {
-        const query = filters.search.toLowerCase();
+      // Search text (debounced)
+      if (query) {
         const matchesTitle = course.title.toLowerCase().includes(query);
         const matchesDesc = course.description.toLowerCase().includes(query);
         if (!matchesTitle && !matchesDesc) return false;
@@ -95,7 +102,7 @@ const CourseList: React.FC = () => {
 
       return true;
     });
-  }, [courses, filters]);
+  }, [courses, filters, debouncedSearch]);
 
 
   // 2. Sort courses
@@ -161,14 +168,26 @@ const CourseList: React.FC = () => {
               </span>
 
               <div className="control-bar-right">
-                <Search className="search-icon" size={18} />
-                <input
-                  type="text"
-                  placeholder="Tìm kiếm khóa học..."
-                  className="search-input"
-                  value={filters.search}
-                  onChange={(e) => handleFilterChange({ ...filters, search: e.target.value })}
-                />
+                <div className="control-search-box">
+                  <Search className="control-search-icon" size={16} aria-hidden="true" />
+                  <input
+                    type="text"
+                    placeholder="Tìm kiếm khóa học..."
+                    className="control-search-input"
+                    value={filters.search}
+                    onChange={(e) => setFilters(prev => ({ ...prev, search: e.target.value }))}
+                  />
+                  {filters.search && (
+                    <button
+                      type="button"
+                      className="control-search-clear"
+                      onClick={() => handleFilterChange({ ...filters, search: '' })}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
                 {/* Sort */}
                 <select
                   className="sort-select"
