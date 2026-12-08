@@ -38,7 +38,6 @@ vi.mock('react-toastify', () => ({
 
 const baseProps: QuizzesTabProps = {
   quizAttempts: [],
-  handleSimulateQuiz: vi.fn(),
   formatDate: (iso: string) => iso
 };
 

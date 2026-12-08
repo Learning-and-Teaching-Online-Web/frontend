@@ -132,7 +132,6 @@ const StudentDashboard: React.FC = () => {
           {activeTab === 'quizzes' && (
             <QuizzesTab
               quizAttempts={quizAttempts}
-              handleSimulateQuiz={handlers.handleSimulateQuiz}
               formatDate={helpers.formatDate}
               enrolledCourses={enrolledCourses}
               onRefreshAttempts={handlers.refreshQuizAttempts}

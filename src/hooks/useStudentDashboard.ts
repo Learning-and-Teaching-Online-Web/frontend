@@ -463,27 +463,6 @@ export const useStudentDashboard = () => {
     }
   };
 
-  // Simulate starting a quiz
-  const handleSimulateQuiz = (quizTitle: string, courseTitle: string) => {
-    const score = Number((Math.random() * 5 + 5).toFixed(1)); // Generate score between 5.0 and 10.0
-    const isPassed = score >= 5.0;
-    
-    const newAttempt: QuizAttempt = {
-      attempt_id: `attempt-${Date.now()}`,
-      quizTitle,
-      courseTitle,
-      score,
-      totalPoints: 10,
-      isPassed,
-      completedAt: new Date().toISOString()
-    };
-
-    const updated = [newAttempt, ...quizAttempts];
-    setQuizAttempts(updated);
-    sessionStorage.setItem('studentQuizAttempts', JSON.stringify(updated));
-    toast.success(`Hoàn thành bài kiểm tra "${quizTitle}"! Điểm số: ${score}/10`);
-  };
-
   const handleDeposit = async (amount: number) => {
     try {
       const res = await bookingApi.depositWallet(amount);
@@ -608,7 +587,6 @@ export const useStudentDashboard = () => {
     handlers: {
       handleProfileSubmit,
       handleRemoveFavorite,
-      handleSimulateQuiz,
       refreshQuizAttempts,
       handleLogout,
       handleAvatarFileChange,
