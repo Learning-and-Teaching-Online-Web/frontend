@@ -9,6 +9,10 @@ import authStorage from '../utils/authStorage';
 import axiosClient from '../services/axiosClient';
 import type { CourseLessonItem } from '../types/lessonSummary.types';
 import { normalizeCourseFilterType, type CourseFilterType } from '../utils/courseType';
+import {
+  deriveCourseEditDates,
+  validateOnlineCourseSchedule
+} from '../utils/courseScheduleForm';
 
 export function hasProcessingLessonSummary(lessons: CourseLessonItem[]): boolean {
   return lessons.some((lesson) => lesson.summary_status === 'processing');
@@ -290,6 +294,7 @@ export const useTeacherDashboard = () => {
 
   // Auto-calculate live sessions for online courses based on dates and selected days
   useEffect(() => {
+    if (editingCourse?.status === 'published') return;
     if (newCourseType === 'online' && newCourseStartDate && newCourseEndDate && newCourseScheduleDays.length > 0) {
       const start = new Date(newCourseStartDate + 'T12:00:00Z');
       const end = new Date(newCourseEndDate + 'T12:00:00Z');
@@ -305,7 +310,7 @@ export const useTeacherDashboard = () => {
         setNewCourseSessions(count);
       }
     }
-  }, [newCourseType, newCourseStartDate, newCourseEndDate, newCourseScheduleDays]);
+  }, [editingCourse?.status, newCourseType, newCourseStartDate, newCourseEndDate, newCourseScheduleDays]);
 
   // Helpers
   const formatVND = (num: number) => {
@@ -378,8 +383,9 @@ export const useTeacherDashboard = () => {
     setNewCourseSubject(course.subject || 'Lập trình & Web');
     setNewCoursePrice(Number(course.price) || 300000);
     setNewCourseType(normalizeCourseFilterType(course.type));
-    setNewCourseStartDate(course.start_date ? course.start_date.split('T')[0] : '');
-    setNewCourseEndDate(course.end_date ? course.end_date.split('T')[0] : '');
+    const { startDate, endDate } = deriveCourseEditDates(course);
+    setNewCourseStartDate(startDate);
+    setNewCourseEndDate(endDate);
     setNewCourseDurationMonths(course.duration_months || 3);
     setNewCourseLevel(course.level || 'Beginner');
     setNewCourseSessions(course.total_sessions || 10);
@@ -399,15 +405,20 @@ export const useTeacherDashboard = () => {
     } else if (course.schedules && course.schedules.length > 0) {
       const days = [...new Set(course.schedules.map((s: any) => s.day_of_week))];
       setNewCourseScheduleDays(days as number[]);
+    } else {
+      setNewCourseScheduleDays([1, 3, 5]);
+    }
 
+    if (course.schedules && course.schedules.length > 0) {
       const firstSchedule = course.schedules[0];
       const startD = new Date(firstSchedule.start_time);
       const endD = new Date(firstSchedule.end_time);
-      setNewCourseStartTime(`${startD.getHours().toString().padStart(2, '0')}:${startD.getMinutes().toString().padStart(2, '0')}`);
-      setNewCourseEndTime(`${endD.getHours().toString().padStart(2, '0')}:${endD.getMinutes().toString().padStart(2, '0')}`);
+      if (!Number.isNaN(startD.getTime()) && !Number.isNaN(endD.getTime())) {
+        setNewCourseStartTime(`${startD.getHours().toString().padStart(2, '0')}:${startD.getMinutes().toString().padStart(2, '0')}`);
+        setNewCourseEndTime(`${endD.getHours().toString().padStart(2, '0')}:${endD.getMinutes().toString().padStart(2, '0')}`);
+      }
     } else {
-      setNewCourseScheduleDays([1, 3, 5]);
-      setNewCourseStartTime('19:30');
+      setNewCourseStartTime(course.schedule_time || '19:30');
       setNewCourseEndTime('21:00');
     }
 
@@ -441,24 +452,29 @@ export const useTeacherDashboard = () => {
       };
 
       if (newCourseType === 'online') {
-        if (!newCourseStartDate || !newCourseEndDate) {
-          toast.error('Vui lòng chọn ngày khai giảng và bế giảng!');
+        const isEditing = Boolean(editingCourse);
+        const isScheduleLocked = Boolean(editingCourse && editingCourse.status === 'published');
+        const scheduleError = validateOnlineCourseSchedule({
+          isEditing,
+          isScheduleLocked,
+          startDate: newCourseStartDate,
+          endDate: newCourseEndDate,
+          scheduleDays: newCourseScheduleDays,
+          startTime: newCourseStartTime,
+          endTime: newCourseEndTime
+        });
+        if (scheduleError) {
+          toast.error(scheduleError);
           return;
         }
-        if (new Date(newCourseEndDate) <= new Date(newCourseStartDate)) {
-          toast.error('Ngày bế giảng phải sau ngày khai giảng!');
-          return;
+        if (!isScheduleLocked) {
+          const DAY_MAP = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+          payload.start_date = newCourseStartDate || undefined;
+          payload.end_date = newCourseEndDate || undefined;
+          payload.duration_months = Number(newCourseDurationMonths) || undefined;
+          payload.course_days = newCourseScheduleDays.map(d => DAY_MAP[d]);
+          payload.schedule_time = newCourseStartTime || undefined;
         }
-        if (newCourseScheduleDays.length === 0 || !newCourseStartTime || !newCourseEndTime) {
-          toast.error('Vui lòng chọn khung giờ học và các ngày dạy trong tuần!');
-          return;
-        }
-        const DAY_MAP = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-        payload.start_date = newCourseStartDate || undefined;
-        payload.end_date = newCourseEndDate || undefined;
-        payload.duration_months = Number(newCourseDurationMonths) || undefined;
-        payload.course_days = newCourseScheduleDays.map(d => DAY_MAP[d]);
-        payload.schedule_time = newCourseStartTime || undefined;
       }
 
       if (editingCourse) {
