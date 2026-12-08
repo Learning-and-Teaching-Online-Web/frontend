@@ -388,7 +388,7 @@ export const useTeacherDashboard = () => {
     setNewCourseThumbnail(course.thumbnail_url || '');
     setNewCourseMaxStudents(course.max_students || 1);
     setNewCourseStatus(course.status || 'published');
-    
+
     const DAY_MAP = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
     if (Array.isArray(course.course_days) && course.course_days.length > 0) {
       const days = course.course_days.map((cd: any) => {
@@ -399,7 +399,7 @@ export const useTeacherDashboard = () => {
     } else if (course.schedules && course.schedules.length > 0) {
       const days = [...new Set(course.schedules.map((s: any) => s.day_of_week))];
       setNewCourseScheduleDays(days as number[]);
-      
+
       const firstSchedule = course.schedules[0];
       const startD = new Date(firstSchedule.start_time);
       const endD = new Date(firstSchedule.end_time);
@@ -410,7 +410,7 @@ export const useTeacherDashboard = () => {
       setNewCourseStartTime('19:30');
       setNewCourseEndTime('21:00');
     }
-    
+
     setIsCourseModalOpen(true);
   };
 
@@ -550,7 +550,7 @@ export const useTeacherDashboard = () => {
     setArticleCategory(article.category || 'Mẹo học tập');
     setArticleImageType(article.imageType || 'globe');
     setArticleExcerpt(article.excerpt || '');
-    
+
     let contentStr = '';
     if (Array.isArray(article.content)) {
       contentStr = article.content.join('\n\n');
@@ -855,11 +855,11 @@ export const useTeacherDashboard = () => {
           setActiveSummaryLesson((prev) =>
             prev && prev.lesson_id === lesson.lesson_id
               ? {
-                  ...prev,
-                  summary_status: detail.summary_status,
-                  has_ai_summary: detail.has_ai_summary,
-                  summary_error: detail.summary_error
-                }
+                ...prev,
+                summary_status: detail.summary_status,
+                has_ai_summary: detail.has_ai_summary,
+                summary_error: detail.summary_error
+              }
               : prev
           );
           setSummaryOverviewDraft(detail.ai_summary?.overview || '');
@@ -945,6 +945,10 @@ export const useTeacherDashboard = () => {
   };
 
   const handleEditLesson = (lesson: CourseLessonItem) => {
+    if (editingLesson?.lesson_id === lesson.lesson_id) {
+      cancelEditLesson();
+      return;
+    }
     setEditingLesson(lesson);
     setNewLessonTitle(lesson.title || '');
     setNewLessonUrl(lesson.video_url || '');
@@ -964,6 +968,10 @@ export const useTeacherDashboard = () => {
 
   const handleOpenLessonSummary = async (lesson: CourseLessonItem) => {
     if (!selectedCourseForLessons?.course_id) return;
+    if (activeSummaryLesson?.lesson_id === lesson.lesson_id) {
+      handleCloseLessonSummary();
+      return;
+    }
     await loadLessonSummaryIntoEditor(selectedCourseForLessons.course_id, lesson);
   };
 
@@ -1048,23 +1056,23 @@ export const useTeacherDashboard = () => {
           prev.map((item) =>
             item.lesson_id === saved.lesson_id
               ? {
-                  ...item,
-                  summary_status: saved.summary_status,
-                  has_ai_summary: saved.has_ai_summary,
-                  summary_error: null,
-                  summary_updated_at: saved.summary_updated_at
-                }
+                ...item,
+                summary_status: saved.summary_status,
+                has_ai_summary: saved.has_ai_summary,
+                summary_error: null,
+                summary_updated_at: saved.summary_updated_at
+              }
               : item
           )
         );
         setActiveSummaryLesson((prev) =>
           prev
             ? {
-                ...prev,
-                summary_status: saved.summary_status,
-                has_ai_summary: saved.has_ai_summary,
-                summary_error: null
-              }
+              ...prev,
+              summary_status: saved.summary_status,
+              has_ai_summary: saved.has_ai_summary,
+              summary_error: null
+            }
             : null
         );
       } else {
@@ -1089,19 +1097,19 @@ export const useTeacherDashboard = () => {
     try {
       const res = editingLesson
         ? await courseApi.updateLesson(selectedCourseForLessons.course_id, editingLesson.lesson_id, {
-            title: newLessonTitle.trim(),
-            video_url: newLessonUrl.trim(),
-            description: newLessonDesc.trim() || undefined,
-            auto_summarize: newLessonAutoSummarize,
-            file: newLessonTempFile
-          })
+          title: newLessonTitle.trim(),
+          video_url: newLessonUrl.trim(),
+          description: newLessonDesc.trim() || undefined,
+          auto_summarize: newLessonAutoSummarize,
+          file: newLessonTempFile
+        })
         : await courseApi.addLesson(selectedCourseForLessons.course_id, {
-            title: newLessonTitle.trim(),
-            video_url: newLessonUrl.trim(),
-            description: newLessonDesc.trim() || undefined,
-            auto_summarize: newLessonAutoSummarize,
-            file: newLessonTempFile
-          });
+          title: newLessonTitle.trim(),
+          video_url: newLessonUrl.trim(),
+          description: newLessonDesc.trim() || undefined,
+          auto_summarize: newLessonAutoSummarize,
+          file: newLessonTempFile
+        });
 
       if (res && res.success) {
         toast.success(

@@ -121,6 +121,43 @@ describe('LessonSummaryModal [FE-SUM-01]', () => {
     expect(html).toContain('đạo hàm, hàm hợp');
     expect(html).toContain('Hôm nay chúng ta học công thức đạo hàm hàm hợp...');
     expect(html).toContain('Lưu chỉnh sửa tóm tắt');
+
+    const lesson2Idx = html.indexOf('Bài 2: Đạo hàm hàm hợp');
+    const inlinePanelIdx = html.indexOf('lesson-inline-summary-editor');
+    const lesson3Idx = html.indexOf('Bài 3: Video Unlisted');
+    expect(lesson2Idx).toBeGreaterThan(-1);
+    expect(inlinePanelIdx).toBeGreaterThan(lesson2Idx);
+    expect(lesson3Idx).toBeGreaterThan(inlinePanelIdx);
+  });
+
+  it('Render form Chỉnh sửa bài giảng sổ ngay dưới card đang sửa', () => {
+    const html = renderToString(
+      React.createElement(LessonManagementModal, {
+        isOpen: true,
+        onClose: vi.fn(),
+        selectedCourse: { course_id: 'course-1', title: 'Toán 12 Nâng Cao', type: 'video' },
+        lessons: SAMPLE_LESSONS,
+        editingLesson: SAMPLE_LESSONS[1],
+        newLessonTitle: 'Bài 2: Đạo hàm hàm hợp',
+        setNewLessonTitle: vi.fn(),
+        newLessonUrl: 'https://youtu.be/xyz12345678',
+        setNewLessonUrl: vi.fn(),
+        newLessonDesc: '',
+        setNewLessonDesc: vi.fn(),
+        handleAddLessonSubmit: vi.fn(),
+        handleDeleteLesson: vi.fn()
+      })
+    );
+
+    expect(html).toContain('Chỉnh sửa bài giảng:');
+    expect(html).toContain('Cập nhật bài giảng');
+
+    const lesson2Idx = html.indexOf('Bài 2: Đạo hàm hàm hợp');
+    const inlineEditIdx = html.indexOf('lesson-inline-edit-form');
+    const lesson3Idx = html.indexOf('Bài 3: Video Unlisted');
+    expect(lesson2Idx).toBeGreaterThan(-1);
+    expect(inlineEditIdx).toBeGreaterThan(lesson2Idx);
+    expect(lesson3Idx).toBeGreaterThan(inlineEditIdx);
   });
 });
 
