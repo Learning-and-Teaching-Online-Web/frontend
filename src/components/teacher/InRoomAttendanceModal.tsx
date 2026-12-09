@@ -38,6 +38,8 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
 
   const students = overview?.students ?? [];
   const inRoomCount = students.filter(isStudentInRoomLive).length;
+  const absentCount = Math.max(0, students.length - inRoomCount);
+  const canConfirmRollCall = !isLoading && !isSubmittingRollCall && students.length > 0;
 
   return (
     <div
@@ -285,8 +287,8 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
         >
           <span style={{ fontSize: '12px', color: '#64748b' }}>
             {lastRollCallResult
-              ? `Đã điểm danh lúc ${formatAttendanceClock(lastRollCallResult.checked_at)} (${lastRollCallResult.present_count}/${lastRollCallResult.total_enrolled} có mặt)`
-              : 'Chỉ ghi nhận có mặt cho học viên đang online; học viên chưa vào sẽ được chốt tự động khi kết thúc buổi.'}
+              ? `Đã điểm danh lúc ${formatAttendanceClock(lastRollCallResult.checked_at)} (${lastRollCallResult.present_count} có mặt • ${lastRollCallResult.absent_count ?? Math.max(0, lastRollCallResult.total_enrolled - lastRollCallResult.present_count)} vắng)`
+              : 'Ghi nhận Có mặt cho học viên đang trong phòng và Vắng cho học viên chưa vào/đã rời (giữ nguyên log vào/ra).'}
           </span>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -310,7 +312,7 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
             <button
               type="button"
               data-testid="btn-confirm-roll-call"
-              disabled={isLoading || isSubmittingRollCall || inRoomCount === 0}
+              disabled={!canConfirmRollCall}
               onClick={() => void onConfirmRollCall()}
               style={{
                 padding: '8px 16px',
@@ -320,13 +322,13 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
                 color: '#ffffff',
                 fontSize: '13px',
                 fontWeight: 600,
-                cursor: isLoading || isSubmittingRollCall || inRoomCount === 0 ? 'not-allowed' : 'pointer',
-                opacity: isLoading || isSubmittingRollCall || inRoomCount === 0 ? 0.55 : 1
+                cursor: !canConfirmRollCall ? 'not-allowed' : 'pointer',
+                opacity: !canConfirmRollCall ? 0.55 : 1
               }}
             >
               {isSubmittingRollCall
                 ? 'Đang ghi nhận...'
-                : `Ghi nhận có mặt hiện tại (${inRoomCount})`}
+                : `Chốt điểm danh (${inRoomCount} có mặt • ${absentCount} vắng)`}
             </button>
           </div>
         </div>

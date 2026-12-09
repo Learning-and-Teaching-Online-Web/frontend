@@ -159,7 +159,23 @@ describe('InRoomAttendanceModal live presence & roll call (Option A3)', () => {
     expect(html).toContain('🟢 Đang trong phòng');
     expect(html).toContain('⚪ Chưa vào / Đã rời');
     expect(html).toContain('data-testid="btn-confirm-roll-call"');
-    expect(html).toContain('Ghi nhận có mặt hiện tại (1)');
+    expect(html).toContain('Chốt điểm danh (1 có mặt • 1 vắng)');
+
+    const allAbsentHtml = renderToString(
+      React.createElement(InRoomAttendanceModal, {
+        isOpen: true,
+        onClose: vi.fn(),
+        overview: {
+          ...OVERVIEW_SAMPLE,
+          students: OVERVIEW_SAMPLE.students.map((st) => ({ ...st, is_currently_in_room: false }))
+        },
+        isLoading: false,
+        onRefresh: vi.fn(),
+        onConfirmRollCall: vi.fn()
+      })
+    );
+    expect(allAbsentHtml).toContain('Chốt điểm danh (0 có mặt • 2 vắng)');
+    expect(allAbsentHtml).not.toContain('data-testid="btn-confirm-roll-call" disabled=""');
   });
 });
 

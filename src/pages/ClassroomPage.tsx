@@ -368,9 +368,9 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
       if (res.success && res.data) {
         setAttendanceOverview(res.data.overview);
         setLastRollCallResult(res.data);
-        toast.success(
-          `Đã ghi nhận có mặt cho ${res.data.present_count}/${res.data.total_enrolled} học viên đang trong phòng!`
-        );
+        const absentCount =
+          res.data.absent_count ?? Math.max(0, res.data.total_enrolled - res.data.present_count);
+        toast.success(`Đã điểm danh: ${res.data.present_count} có mặt, ${absentCount} vắng!`);
       } else {
         effectiveToastError(res.error || 'Không thể ghi nhận điểm danh lúc này');
       }
