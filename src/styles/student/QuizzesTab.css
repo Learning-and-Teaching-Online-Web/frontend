@@ -140,3 +140,27 @@
   padding: 8px 10px;
   border-radius: 8px;
 }
+
+.quiz-pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: -8px;
+  margin-bottom: 20px;
+}
+
+.quiz-pagination-summary {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.quiz-pagination-controls {
+  margin-top: 0;
+}
+
+.quiz-pagination-controls .pagination-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, Target, ChevronDown, ChevronUp, Clock, FileText, Loader2, AlertCircle } from 'lucide-react';
+import { Sparkles, Target, ChevronDown, ChevronUp, Clock, FileText, Loader2, AlertCircle, X } from 'lucide-react';
 import type {
   LessonSummaryDetailData,
   LessonSummaryStatus
@@ -55,6 +55,7 @@ export interface LessonAiSummaryCardProps {
   isLoading?: boolean;
   errorMessage?: string | null;
   onPracticeQuiz?: () => void;
+  onClose?: () => void;
   defaultShowTranscript?: boolean;
 }
 
@@ -65,6 +66,7 @@ export const LessonAiSummaryCard: React.FC<LessonAiSummaryCardProps> = ({
   isLoading = false,
   errorMessage = null,
   onPracticeQuiz,
+  onClose,
   defaultShowTranscript = false
 }) => {
   const [showTranscript, setShowTranscript] = useState<boolean>(defaultShowTranscript);
@@ -112,30 +114,56 @@ export const LessonAiSummaryCard: React.FC<LessonAiSummaryCardProps> = ({
           </div>
         </div>
 
-        {onPracticeQuiz && summary && (
-          <button
-            type="button"
-            data-testid="btn-practice-lesson-quiz"
-            onClick={onPracticeQuiz}
-            style={{
-              border: 'none',
-              background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
-              color: '#fff',
-              fontSize: '13px',
-              fontWeight: 600,
-              padding: '8px 14px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              boxShadow: '0 4px 12px rgba(79, 70, 229, 0.25)'
-            }}
-          >
-            <Target size={15} />
-            Luyện tập Quiz theo nội dung bài học
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {onPracticeQuiz && summary && (
+            <button
+              type="button"
+              data-testid="btn-practice-lesson-quiz"
+              onClick={onPracticeQuiz}
+              style={{
+                border: 'none',
+                background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                color: '#fff',
+                fontSize: '13px',
+                fontWeight: 600,
+                padding: '8px 14px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: '0 4px 12px rgba(79, 70, 229, 0.25)'
+              }}
+            >
+              <Target size={15} />
+              Luyện tập Quiz theo nội dung bài học
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              data-testid="btn-close-lesson-summary"
+              onClick={onClose}
+              aria-label="Đóng tóm tắt bài học"
+              style={{
+                border: '1px solid #cbd5e1',
+                background: '#ffffff',
+                color: '#334155',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                padding: '7px 12px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
+              <X size={14} />
+              Đóng
+            </button>
+          )}
+        </div>
       </div>
 
       {isLoading && (
@@ -288,6 +316,31 @@ export const LessonAiSummaryCard: React.FC<LessonAiSummaryCardProps> = ({
                   {transcript}
                 </div>
               )}
+            </div>
+          )}
+
+          {onClose && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '4px' }}>
+              <button
+                type="button"
+                onClick={onClose}
+                style={{
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  padding: '6px 12px',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px'
+                }}
+              >
+                <ChevronUp size={14} />
+                Thu gọn tóm tắt AI
+              </button>
             </div>
           )}
         </div>

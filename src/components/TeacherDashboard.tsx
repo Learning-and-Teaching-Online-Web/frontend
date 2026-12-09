@@ -507,7 +507,7 @@ const TeacherDashboard: React.FC = () => {
       {/* MODAL 1: CREATE / EDIT COURSE */}
       {isCourseModalOpen && (
         <div className="modal-overlay">
-          <div className="modal-card" style={{ maxWidth: '680px', width: '95%' }}>
+          <div className="modal-card modal-card--fixed-header" style={{ maxWidth: '680px', width: '95%' }}>
             <div className="modal-header">
               <div>
                 <h3 style={{ fontSize: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -518,10 +518,10 @@ const TeacherDashboard: React.FC = () => {
                   {editingCourse ? 'Cập nhật thông tin nội dung và hình thức cho khóa học' : 'Thiết lập khóa học dạy trực tuyến Live hoặc chuỗi Bài giảng Video tự học'}
                 </p>
               </div>
-              <button onClick={() => setIsCourseModalOpen(false)} className="btn-close"><X size={20} /></button>
+              <button type="button" onClick={() => setIsCourseModalOpen(false)} className="btn-close" aria-label="Đóng"><X size={20} /></button>
             </div>
 
-            <form onSubmit={handleCourseSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <form onSubmit={handleCourseSubmit} className="modal-scroll-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* 1. VISUAL RADIO SELECTION: ONLINE VS OFFLINE */}
               <div className="form-group-db">
                 <label style={{ fontWeight: 700, fontSize: '14px', marginBottom: '8px' }}>Hình thức giảng dạy *</label>
@@ -637,23 +637,27 @@ const TeacherDashboard: React.FC = () => {
 
                   <div className="form-row-db">
                     <div className="form-group-db">
-                      <label>Ngày Khai Giảng (Bắt đầu) <span style={{ color: 'red' }}>*</span></label>
+                      <label>
+                        Ngày Khai Giảng (Bắt đầu) {!editingCourse && <span style={{ color: 'red' }}>*</span>}
+                      </label>
                       <input
                         type="date"
                         value={newCourseStartDate}
-                        required={newCourseType === 'online'}
-                        disabled={editingCourse && editingCourse.status === 'published'}
+                        required={newCourseType === 'online' && !editingCourse}
+                        disabled={Boolean(editingCourse && editingCourse.status === 'published')}
                         onChange={(e) => handleStartDateChange(e.target.value)}
                       />
                     </div>
 
                     <div className="form-group-db">
-                      <label>Ngày Bế Giảng (Kết thúc) <span style={{ color: 'red' }}>*</span></label>
+                      <label>
+                        Ngày Bế Giảng (Kết thúc) {!editingCourse && <span style={{ color: 'red' }}>*</span>}
+                      </label>
                       <input
                         type="date"
                         value={newCourseEndDate}
-                        required={newCourseType === 'online'}
-                        disabled={editingCourse && editingCourse.status === 'published'}
+                        required={newCourseType === 'online' && !editingCourse}
+                        disabled={Boolean(editingCourse && editingCourse.status === 'published')}
                         onChange={(e) => handleEndDateChange(e.target.value)}
                       />
                     </div>

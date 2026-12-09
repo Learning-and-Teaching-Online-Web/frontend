@@ -884,9 +884,9 @@ const CourseDetail: React.FC = () => {
                                     type="button"
                                     onClick={() => handleToggleLessonSummary(item)}
                                     style={{
-                                      border: '1px solid #c7d2fe',
-                                      background: isExpandedSummary ? '#e0e7ff' : '#eef2ff',
-                                      color: '#3730a3',
+                                      border: isExpandedSummary ? '1px solid #4f46e5' : '1px solid #c7d2fe',
+                                      background: isExpandedSummary ? '#4f46e5' : '#eef2ff',
+                                      color: isExpandedSummary ? '#ffffff' : '#3730a3',
                                       fontSize: '13px',
                                       fontWeight: 600,
                                       padding: '6px 12px',
@@ -897,7 +897,7 @@ const CourseDetail: React.FC = () => {
                                       gap: '5px'
                                     }}
                                   >
-                                    <Sparkles size={14} /> ✨ Tóm tắt AI
+                                    <Sparkles size={14} /> {isExpandedSummary ? 'Ẩn tóm tắt AI' : '✨ Tóm tắt AI'}
                                   </button>
                                 )}
 
@@ -982,6 +982,9 @@ const CourseDetail: React.FC = () => {
                                 isLoading={Boolean(loadingSummaryIds[item.id])}
                                 errorMessage={summaryErrorById[item.id] || null}
                                 onPracticeQuiz={() => handleNavigateToLessonQuiz(item)}
+                                onClose={() =>
+                                  setExpandedSummaryLessonIds((prev) => ({ ...prev, [item.id]: false }))
+                                }
                               />
                             )}
                           </div>

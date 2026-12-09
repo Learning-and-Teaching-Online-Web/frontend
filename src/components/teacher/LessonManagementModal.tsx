@@ -169,6 +169,167 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
 
   const isAnyProcessing = lessons.some((lesson) => lesson.summary_status === 'processing');
 
+  const renderLessonMutationForm = (isEditMode: boolean) => (
+    <div style={{
+      background: isEditMode ? '#f5f3ff' : 'var(--bg-dashboard)',
+      padding: '16px 20px',
+      borderRadius: isEditMode ? '10px' : '12px',
+      border: isEditMode ? '1px solid #c4b5fd' : '1px solid var(--border-light)',
+      marginTop: isEditMode ? '4px' : undefined,
+      transition: 'all 0.2s ease'
+    }}>
+      <h4 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-dark)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+        {isEditMode && editingLesson ? (
+          <>
+            <Edit2 size={16} style={{ color: '#7c3aed' }} /> Chỉnh sửa bài giảng: <span style={{ color: '#6d28d9' }}>{editingLesson.title}</span>
+          </>
+        ) : (
+          <>
+            <Plus size={16} style={{ color: '#4f46e5' }} /> Thêm bài giảng Video mới
+          </>
+        )}
+      </h4>
+
+      <form onSubmit={handleAddLessonSubmit}>
+        <div className="form-group-db">
+          <label>Tên bài giảng / Tiêu đề bài học *</label>
+          <input
+            type="text"
+            required
+            placeholder="VD: Bài 1: Tổng quan & Cú pháp cơ bản..."
+            value={newLessonTitle}
+            onChange={(e) => setNewLessonTitle(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group-db">
+          <label>Đường dẫn Video bài giảng (Youtube Embed / Cloud URL) *</label>
+          <input
+            type="url"
+            required
+            placeholder="https://www.youtube.com/watch?v=..."
+            value={newLessonUrl}
+            onChange={(e) => setNewLessonUrl(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group-db">
+          <label>Mô tả tóm tắt nội dung bài học</label>
+          <textarea
+            rows={2}
+            placeholder="Nhập ghi chú hoặc kiến thức trọng tâm bài học..."
+            value={newLessonDesc}
+            onChange={(e) => setNewLessonDesc(e.target.value)}
+          />
+        </div>
+
+        {/* AI Auto-Summarize Checkbox & Temp File Picker */}
+        <div style={{
+          background: '#eef2ff',
+          border: '1px solid #c7d2fe',
+          borderRadius: '10px',
+          padding: '12px 14px',
+          marginBottom: '12px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px'
+        }}>
+          <label style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            fontSize: '13.5px',
+            fontWeight: 600,
+            color: '#312e81',
+            cursor: 'pointer',
+            margin: 0
+          }}>
+            <input
+              type="checkbox"
+              checked={newLessonAutoSummarize}
+              onChange={(e) => setNewLessonAutoSummarize?.(e.target.checked)}
+            />
+            <Sparkles size={15} style={{ color: '#4f46e5' }} />
+            <span>Tự động tóm tắt nội dung buổi học bằng AI</span>
+          </label>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label style={{ fontSize: '12.5px', fontWeight: 500, color: '#3730a3', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
+              <Upload size={14} /> Đính kèm file video/audio tạm để AI đọc (dùng cho YouTube Unlisted/Private — không tốn bộ nhớ Supabase)
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <input
+                type="file"
+                accept="video/*,audio/*,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.ogg"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  setNewLessonTempFile?.(file);
+                }}
+                style={{ fontSize: '12.5px' }}
+              />
+              {newLessonTempFile && (
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  background: '#ffffff',
+                  border: '1px solid #a5b4fc',
+                  color: '#3730a3',
+                  padding: '3px 8px',
+                  borderRadius: '6px'
+                }}>
+                  {newLessonTempFile.name} ({formatFileSizeMb(newLessonTempFile.size)})
+                  <button
+                    type="button"
+                    onClick={() => setNewLessonTempFile?.(null)}
+                    style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#dc2626', fontWeight: 700, padding: 0 }}
+                    title="Gỡ file đính kèm"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
+          {isEditMode && onCancelEdit && (
+            <button
+              type="button"
+              className="btn-secondary-db"
+              onClick={onCancelEdit}
+              style={{ padding: '6px 14px', fontSize: '13px' }}
+            >
+              Hủy chỉnh sửa
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn-primary-db"
+            disabled={isSubmittingLesson}
+            style={isEditMode ? { background: 'linear-gradient(135deg, #7c3aed, #6d28d9)' } : {}}
+          >
+            {isSubmittingLesson ? (
+              <>
+                <Loader2 size={16} className="spin-icon" /> Đang lưu...
+              </>
+            ) : isEditMode ? (
+              <>
+                <Check size={16} /> Cập nhật bài giảng
+              </>
+            ) : (
+              <>
+                <Plus size={16} /> Đăng bài giảng
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+
   return (
     <div className="modal-overlay">
       <div className="modal-card" style={{ maxWidth: '880px', width: '95%' }}>
@@ -183,298 +344,38 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxHeight: '76vh', overflowY: 'auto', paddingRight: '4px' }}>
-          {/* SECTION 1: FORM ADD / EDIT LESSON */}
-          <div style={{
-            background: editingLesson ? '#f5f3ff' : 'var(--bg-dashboard)',
-            padding: '16px 20px',
-            borderRadius: '12px',
-            border: editingLesson ? '1.5px solid #8b5cf6' : '1px solid var(--border-light)',
-            transition: 'all 0.2s ease'
-          }}>
-            <h4 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-dark)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              {editingLesson ? (
-                <>
-                  <Edit2 size={16} style={{ color: '#7c3aed' }} /> Chỉnh sửa bài giảng: <span style={{ color: '#6d28d9' }}>{editingLesson.title}</span>
-                </>
-              ) : (
-                <>
-                  <Plus size={16} style={{ color: '#4f46e5' }} /> Thêm bài giảng Video mới
-                </>
-              )}
-            </h4>
-
-            <form onSubmit={handleAddLessonSubmit}>
-              <div className="form-group-db">
-                <label>Tên bài giảng / Tiêu đề bài học *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="VD: Bài 1: Tổng quan & Cú pháp cơ bản..."
-                  value={newLessonTitle}
-                  onChange={(e) => setNewLessonTitle(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group-db">
-                <label>Đường dẫn Video bài giảng (Youtube Embed / Cloud URL) *</label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  value={newLessonUrl}
-                  onChange={(e) => setNewLessonUrl(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group-db">
-                <label>Mô tả tóm tắt nội dung bài học</label>
-                <textarea
-                  rows={2}
-                  placeholder="Nhập ghi chú hoặc kiến thức trọng tâm bài học..."
-                  value={newLessonDesc}
-                  onChange={(e) => setNewLessonDesc(e.target.value)}
-                />
-              </div>
-
-              {/* AI Auto-Summarize Checkbox & Temp File Picker */}
-              <div style={{
-                background: '#eef2ff',
-                border: '1px solid #c7d2fe',
-                borderRadius: '10px',
-                padding: '12px 14px',
-                marginBottom: '12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px'
-              }}>
-                <label style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '13.5px',
-                  fontWeight: 600,
-                  color: '#312e81',
-                  cursor: 'pointer',
-                  margin: 0
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={newLessonAutoSummarize}
-                    onChange={(e) => setNewLessonAutoSummarize?.(e.target.checked)}
-                  />
-                  <Sparkles size={15} style={{ color: '#4f46e5' }} />
-                  <span>Tự động tóm tắt nội dung buổi học bằng AI</span>
-                </label>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '12.5px', fontWeight: 500, color: '#3730a3', display: 'flex', alignItems: 'center', gap: '6px', margin: 0 }}>
-                    <Upload size={14} /> Đính kèm file video/audio tạm để AI đọc (dùng cho YouTube Unlisted/Private — không tốn bộ nhớ Supabase)
-                  </label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <input
-                      type="file"
-                      accept="video/*,audio/*,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.ogg"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] || null;
-                        setNewLessonTempFile?.(file);
-                      }}
-                      style={{ fontSize: '12.5px' }}
-                    />
-                    {newLessonTempFile && (
-                      <span style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontSize: '12px',
-                        background: '#ffffff',
-                        border: '1px solid #a5b4fc',
-                        color: '#3730a3',
-                        padding: '3px 8px',
-                        borderRadius: '6px'
-                      }}>
-                        {newLessonTempFile.name} ({formatFileSizeMb(newLessonTempFile.size)})
-                        <button
-                          type="button"
-                          onClick={() => setNewLessonTempFile?.(null)}
-                          style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#dc2626', fontWeight: 700, padding: 0 }}
-                          title="Gỡ file đính kèm"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
-                {editingLesson && onCancelEdit && (
-                  <button
-                    type="button"
-                    className="btn-secondary-db"
-                    onClick={onCancelEdit}
-                    style={{ padding: '6px 14px', fontSize: '13px' }}
-                  >
-                    Hủy chỉnh sửa
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="btn-primary-db"
-                  disabled={isSubmittingLesson}
-                  style={editingLesson ? { background: 'linear-gradient(135deg, #7c3aed, #6d28d9)' } : {}}
-                >
-                  {isSubmittingLesson ? (
-                    <>
-                      <Loader2 size={16} className="spin-icon" /> Đang lưu...
-                    </>
-                  ) : editingLesson ? (
-                    <>
-                      <Check size={16} /> Cập nhật bài giảng
-                    </>
-                  ) : (
-                    <>
-                      <Plus size={16} /> Đăng bài giảng
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* SECTION 2: PANEL XEM / SỬA TÓM TẮT AI */}
-          {activeSummaryLesson && (
+          {/* SECTION 1: FORM ADD LESSON (edit form renders inline under the active lesson card) */}
+          {editingLesson ? (
             <div style={{
-              background: '#f8fafc',
-              border: '1.5px solid #6366f1',
-              borderRadius: '12px',
-              padding: '16px 20px',
+              background: '#f5f3ff',
+              border: '1px solid #ddd6fe',
+              borderRadius: '10px',
+              padding: '10px 16px',
               display: 'flex',
-              flexDirection: 'column',
-              gap: '12px'
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap'
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Sparkles size={18} style={{ color: '#4f46e5' }} />
-                  <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#1e1b4b' }}>
-                    {`Xem / Sửa tóm tắt AI: ${activeSummaryLesson.title}`}
-                  </h4>
-                </div>
+              <span style={{ fontSize: '13px', color: '#5b21b6', fontWeight: 500 }}>
+                Đang chỉnh sửa bài giảng <strong>{editingLesson.title}</strong> ngay bên dưới trong danh sách.
+              </span>
+              {onCancelEdit && (
                 <button
                   type="button"
-                  onClick={onCloseLessonSummary}
                   className="btn-secondary-db"
-                  style={{ padding: '4px 10px', fontSize: '12px' }}
+                  onClick={onCancelEdit}
+                  style={{ padding: '5px 12px', fontSize: '12.5px' }}
                 >
-                  Đóng panel
+                  <Plus size={14} /> Thêm bài giảng mới
                 </button>
-              </div>
-
-              {isLoadingSummary ? (
-                <div style={{ padding: '20px', textAlign: 'center', color: '#4f46e5', fontSize: '13.5px' }}>
-                  Đang tải dữ liệu tóm tắt AI...
-                </div>
-              ) : (
-                <form onSubmit={onSaveLessonSummary} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {activeSummaryLesson.summary_status === 'processing' && (
-                    <div style={{ padding: '8px 12px', borderRadius: '8px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: '13px' }}>
-                      ⏳ AI đang trích xuất văn bản & tóm tắt video ở nền. Bảng trạng thái sẽ tự cập nhật mỗi 5 giây.
-                    </div>
-                  )}
-
-                  {activeSummaryLesson.summary_status === 'failed' && activeSummaryLesson.summary_error && (
-                    <div style={{ padding: '8px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '13px' }}>
-                      <strong>Lý do lỗi AI:</strong> {activeSummaryLesson.summary_error}
-                    </div>
-                  )}
-
-                  <div className="form-group-db">
-                    <label>Tóm tắt tổng quan buổi học (Overview) *</label>
-                    <textarea
-                      rows={3}
-                      value={summaryOverviewDraft}
-                      onChange={(e) => setSummaryOverviewDraft?.(e.target.value)}
-                      placeholder="Nhập đoạn tóm tắt tổng quan nội dung bài giảng..."
-                    />
-                  </div>
-
-                  <div className="form-group-db">
-                    <label>Kiến thức trọng tâm (mỗi dòng 1 ý)</label>
-                    <textarea
-                      rows={4}
-                      value={summaryKeyPointsDraft}
-                      onChange={(e) => setSummaryKeyPointsDraft?.(e.target.value)}
-                      placeholder="VD:&#10;Định nghĩa đạo hàm tại một điểm&#10;Công thức đạo hàm hàm hợp"
-                    />
-                  </div>
-
-                  <div className="form-group-db">
-                    <label>Từ khóa chuyên môn (phân cách bằng dấu phẩy)</label>
-                    <input
-                      type="text"
-                      value={summaryKeywordsDraft}
-                      onChange={(e) => setSummaryKeywordsDraft?.(e.target.value)}
-                      placeholder="VD: đạo hàm, tiếp tuyến, hàm hợp"
-                    />
-                  </div>
-
-                  <div className="form-group-db">
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <FileText size={14} /> Văn bản bài giảng trích xuất (Transcript)
-                    </label>
-                    <textarea
-                      rows={5}
-                      value={summaryTranscriptDraft}
-                      onChange={(e) => setSummaryTranscriptDraft?.(e.target.value)}
-                      placeholder="Transcript nội dung video..."
-                    />
-                  </div>
-
-                  <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '10px',
-                    flexWrap: 'wrap',
-                    paddingTop: '6px',
-                    borderTop: '1px solid #e2e8f0'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <input
-                        type="file"
-                        accept="video/*,audio/*,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.ogg"
-                        onChange={(e) => setSummaryRegenerateFile?.(e.target.files?.[0] || null)}
-                        style={{ fontSize: '12px' }}
-                        title="Đính kèm file mới nếu cần tạo lại tóm tắt từ file"
-                      />
-                      <button
-                        type="button"
-                        className="btn-secondary-db"
-                        disabled={regeneratingLessonId === activeSummaryLesson.lesson_id}
-                        onClick={() =>
-                          onRegenerateLessonSummary?.(activeSummaryLesson, summaryRegenerateFile)
-                        }
-                        style={{ padding: '6px 12px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-                      >
-                        <RefreshCw size={13} /> Tạo lại tóm tắt
-                      </button>
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="btn-primary-db"
-                      disabled={isSavingSummary}
-                      style={{ padding: '7px 14px', fontSize: '13px' }}
-                    >
-                      {isSavingSummary ? 'Đang lưu...' : 'Lưu chỉnh sửa tóm tắt'}
-                    </button>
-                  </div>
-                </form>
               )}
             </div>
+          ) : (
+            renderLessonMutationForm(false)
           )}
 
-          {/* SECTION 3: LESSONS LIST */}
+          {/* SECTION 2: LESSONS LIST (with inline summary editor per lesson) */}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '10px', flexWrap: 'wrap' }}>
               <h4 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-dark)', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -492,6 +393,7 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                 {lessons.map((les, idx) => {
                   const id = les.lesson_id;
                   const isBeingEdited = Boolean(editingLesson && editingLesson.lesson_id === id);
+                  const isSummaryOpen = Boolean(activeSummaryLesson && activeSummaryLesson.lesson_id === id);
                   const badge = getLessonSummaryBadgeInfo(les);
                   const isRegenerating = regeneratingLessonId === id || badge.status === 'processing';
 
@@ -501,8 +403,12 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                       flexDirection: 'column',
                       gap: '10px',
                       padding: '12px 16px',
-                      background: isBeingEdited ? '#f5f3ff' : 'white',
-                      border: isBeingEdited ? '1.5px solid #8b5cf6' : '1px solid var(--border-main)',
+                      background: isBeingEdited ? '#f5f3ff' : isSummaryOpen ? '#f8faff' : 'white',
+                      border: isBeingEdited
+                        ? '1.5px solid #8b5cf6'
+                        : isSummaryOpen
+                          ? '1.5px solid #6366f1'
+                          : '1px solid var(--border-main)',
                       borderRadius: '10px',
                       transition: 'all 0.2s ease'
                     }}>
@@ -557,21 +463,21 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flexShrink: 0 }}>
                           <button
                             type="button"
-                            onClick={() => onOpenLessonSummary?.(les)}
+                            onClick={() => (isSummaryOpen ? onCloseLessonSummary?.() : onOpenLessonSummary?.(les))}
                             className="btn-secondary-db"
                             style={{
                               padding: '5px 10px',
                               fontSize: '12px',
-                              background: '#eef2ff',
-                              color: '#4338ca',
-                              border: '1px solid #c7d2fe',
+                              background: isSummaryOpen ? '#4f46e5' : '#eef2ff',
+                              color: isSummaryOpen ? '#ffffff' : '#4338ca',
+                              border: isSummaryOpen ? '1px solid #4f46e5' : '1px solid #c7d2fe',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px'
                             }}
                             title="Xem hoặc chỉnh sửa tóm tắt AI"
                           >
-                            <Sparkles size={13} /> Xem / Sửa tóm tắt
+                            <Sparkles size={13} /> {isSummaryOpen ? 'Ẩn tóm tắt' : 'Xem / Sửa tóm tắt'}
                           </button>
                           <button
                             type="button"
@@ -613,12 +519,18 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                           )}
                           <button
                             type="button"
-                            onClick={() => onEditLesson && onEditLesson(les)}
+                            onClick={() => (isBeingEdited ? onCancelEdit?.() : onEditLesson?.(les))}
                             className="btn-secondary-db"
-                            style={{ padding: '5px 10px', fontSize: '12px', background: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5', border: '1px solid rgba(99, 102, 241, 0.2)' }}
-                            title="Sửa bài giảng này"
+                            style={{
+                              padding: '5px 10px',
+                              fontSize: '12px',
+                              background: isBeingEdited ? '#7c3aed' : 'rgba(99, 102, 241, 0.1)',
+                              color: isBeingEdited ? '#ffffff' : '#4f46e5',
+                              border: isBeingEdited ? '1px solid #7c3aed' : '1px solid rgba(99, 102, 241, 0.2)'
+                            }}
+                            title={isBeingEdited ? 'Đóng form chỉnh sửa' : 'Sửa bài giảng này'}
                           >
-                            <Edit2 size={13} /> Sửa
+                            <Edit2 size={13} /> {isBeingEdited ? 'Đóng sửa' : 'Sửa'}
                           </button>
                           <button
                             type="button"
@@ -645,6 +557,147 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                         }}>
                           <AlertCircle size={14} />
                           <span>{les.summary_error}</span>
+                        </div>
+                      )}
+
+                      {isBeingEdited && (
+                        <div className="lesson-inline-edit-form">
+                          {renderLessonMutationForm(true)}
+                        </div>
+                      )}
+
+                      {isSummaryOpen && activeSummaryLesson && (
+                        <div
+                          className="lesson-inline-summary-editor"
+                          style={{
+                            marginTop: '4px',
+                            background: '#ffffff',
+                            border: '1px solid #c7d2fe',
+                            borderRadius: '10px',
+                            padding: '16px 18px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '12px'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <Sparkles size={17} style={{ color: '#4f46e5' }} />
+                              <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: '#1e1b4b' }}>
+                                {`Xem / Sửa tóm tắt AI: ${activeSummaryLesson.title}`}
+                              </h4>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={onCloseLessonSummary}
+                              className="btn-secondary-db"
+                              style={{ padding: '4px 10px', fontSize: '12px' }}
+                            >
+                              Đóng panel
+                            </button>
+                          </div>
+
+                          {isLoadingSummary ? (
+                            <div style={{ padding: '18px', textAlign: 'center', color: '#4f46e5', fontSize: '13.5px' }}>
+                              Đang tải dữ liệu tóm tắt AI...
+                            </div>
+                          ) : (
+                            <form onSubmit={onSaveLessonSummary} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                              {activeSummaryLesson.summary_status === 'processing' && (
+                                <div style={{ padding: '8px 12px', borderRadius: '8px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', fontSize: '13px' }}>
+                                  ⏳ AI đang trích xuất văn bản & tóm tắt video ở nền. Bảng trạng thái sẽ tự cập nhật mỗi 5 giây.
+                                </div>
+                              )}
+
+                              {activeSummaryLesson.summary_status === 'failed' && activeSummaryLesson.summary_error && (
+                                <div style={{ padding: '8px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '13px' }}>
+                                  <strong>Lý do lỗi AI:</strong> {activeSummaryLesson.summary_error}
+                                </div>
+                              )}
+
+                              <div className="form-group-db">
+                                <label>Tóm tắt tổng quan buổi học (Overview) *</label>
+                                <textarea
+                                  rows={3}
+                                  value={summaryOverviewDraft}
+                                  onChange={(e) => setSummaryOverviewDraft?.(e.target.value)}
+                                  placeholder="Nhập đoạn tóm tắt tổng quan nội dung bài giảng..."
+                                />
+                              </div>
+
+                              <div className="form-group-db">
+                                <label>Kiến thức trọng tâm (mỗi dòng 1 ý)</label>
+                                <textarea
+                                  rows={4}
+                                  value={summaryKeyPointsDraft}
+                                  onChange={(e) => setSummaryKeyPointsDraft?.(e.target.value)}
+                                  placeholder="VD:&#10;Định nghĩa đạo hàm tại một điểm&#10;Công thức đạo hàm hàm hợp"
+                                />
+                              </div>
+
+                              <div className="form-group-db">
+                                <label>Từ khóa chuyên môn (phân cách bằng dấu phẩy)</label>
+                                <input
+                                  type="text"
+                                  value={summaryKeywordsDraft}
+                                  onChange={(e) => setSummaryKeywordsDraft?.(e.target.value)}
+                                  placeholder="VD: đạo hàm, tiếp tuyến, hàm hợp"
+                                />
+                              </div>
+
+                              <div className="form-group-db">
+                                <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  <FileText size={14} /> Văn bản bài giảng trích xuất (Transcript)
+                                </label>
+                                <textarea
+                                  rows={5}
+                                  value={summaryTranscriptDraft}
+                                  onChange={(e) => setSummaryTranscriptDraft?.(e.target.value)}
+                                  placeholder="Transcript nội dung video..."
+                                />
+                              </div>
+
+                              <div style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '10px',
+                                flexWrap: 'wrap',
+                                paddingTop: '6px',
+                                borderTop: '1px solid #e2e8f0'
+                              }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <input
+                                    type="file"
+                                    accept="video/*,audio/*,.mp4,.mov,.webm,.mkv,.mp3,.wav,.m4a,.ogg"
+                                    onChange={(e) => setSummaryRegenerateFile?.(e.target.files?.[0] || null)}
+                                    style={{ fontSize: '12px' }}
+                                    title="Đính kèm file mới nếu cần tạo lại tóm tắt từ file"
+                                  />
+                                  <button
+                                    type="button"
+                                    className="btn-secondary-db"
+                                    disabled={regeneratingLessonId === activeSummaryLesson.lesson_id}
+                                    onClick={() =>
+                                      onRegenerateLessonSummary?.(activeSummaryLesson, summaryRegenerateFile)
+                                    }
+                                    style={{ padding: '6px 12px', fontSize: '12.5px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                  >
+                                    <RefreshCw size={13} /> Tạo lại tóm tắt
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="submit"
+                                  className="btn-primary-db"
+                                  disabled={isSavingSummary}
+                                  style={{ padding: '7px 14px', fontSize: '13px' }}
+                                >
+                                  {isSavingSummary ? 'Đang lưu...' : 'Lưu chỉnh sửa tóm tắt'}
+                                </button>
+                              </div>
+                            </form>
+                          )}
                         </div>
                       )}
                     </div>
