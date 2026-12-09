@@ -86,6 +86,7 @@ export interface StudentAttendanceDetailItem {
   is_manual_override: boolean;
   marked_by_tutor_id: string | null;
   note: string | null;
+  is_currently_in_room?: boolean;
 }
 
 export interface SessionAttendanceOverview {
@@ -103,6 +104,22 @@ export interface SessionAttendanceOverview {
 export interface SessionAttendanceOverviewResponse {
   success: boolean;
   data: SessionAttendanceOverview;
+  error?: string;
+}
+
+export interface RollCallAttendanceData {
+  schedule_id: string;
+  checked_at: string;
+  present_student_ids: string[];
+  present_count: number;
+  total_enrolled: number;
+  overview: SessionAttendanceOverview;
+}
+
+export interface RollCallAttendanceResponse {
+  success: boolean;
+  message?: string;
+  data: RollCallAttendanceData;
   error?: string;
 }
 
@@ -181,6 +198,19 @@ export const classroomApi = {
   ): Promise<SessionAttendanceOverviewResponse> => {
     const response = await axiosClient.get<SessionAttendanceOverviewResponse>(
       `/classroom/${scheduleId}/attendance`
+    );
+    return response.data;
+  },
+
+  /**
+   * POST /classroom/:scheduleId/attendance/roll-call
+   * Gia sư bấm điểm danh trực tiếp các học viên đang có mặt trong phòng học.
+   */
+  rollCallAttendance: async (
+    scheduleId: string
+  ): Promise<RollCallAttendanceResponse> => {
+    const response = await axiosClient.post<RollCallAttendanceResponse>(
+      `/classroom/${scheduleId}/attendance/roll-call`
     );
     return response.data;
   },

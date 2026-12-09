@@ -1,12 +1,19 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { JitsiMeeting } from '@jitsi/react-sdk';
 import { toast } from 'react-toastify';
 import {
   classroomApi,
   type ClassroomAccessData,
+  type RollCallAttendanceData,
+  type SessionAttendanceOverview,
   type SessionStatus
 } from '../services/classroomApi';
+import InRoomAttendanceModal from '../components/teacher/InRoomAttendanceModal';
+import {
+  IN_ROOM_PRESENCE_POLL_INTERVAL_MS,
+  shouldShowInRoomAttendanceButton
+} from '../utils/attendanceHelpers';
 import authStorage from '../utils/authStorage';
 import '../styles/ClassroomPage.css';
 
@@ -208,6 +215,14 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
     initialAccessData?.session_status ?? 'upcoming'
   );
   const [isUpdatingStatus, setIsUpdatingStatus] = useState<boolean>(false);
+  const [isAttendanceOpen, setIsAttendanceOpen] = useState<boolean>(false);
+  const [attendanceOverview, setAttendanceOverview] = useState<SessionAttendanceOverview | null>(
+    null
+  );
+  const [attendanceLoading, setAttendanceLoading] = useState<boolean>(false);
+  const [attendanceRefreshing, setAttendanceRefreshing] = useState<boolean>(false);
+  const [isSubmittingRollCall, setIsSubmittingRollCall] = useState<boolean>(false);
+  const [lastRollCallResult, setLastRollCallResult] = useState<RollCallAttendanceData | null>(null);
 
   const trackerRef = useRef<StudentAttendanceTracker | null>(null);
   const jitsiCleanupRef = useRef<(() => void) | null>(null);
@@ -293,6 +308,84 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
     };
   }, [accessData]);
 
+  const fetchInRoomAttendance = useCallback(
+    async (silent = false): Promise<void> => {
+      if (!accessData || accessData.user_role !== 'tutor') return;
+      if (silent) {
+        setAttendanceRefreshing(true);
+      } else {
+        setAttendanceLoading(true);
+      }
+      try {
+        const res = await classroomApi.getSessionAttendance(accessData.schedule_id);
+        if (res.success && res.data) {
+          setAttendanceOverview(res.data);
+        } else if (!silent) {
+          effectiveToastError(res.error || 'Không thể tải danh sách điểm danh trong phòng học');
+        }
+      } catch (err: unknown) {
+        if (!silent) {
+          const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+          effectiveToastError(
+            errCandidate?.response?.data?.error ||
+              errCandidate?.message ||
+              'Không thể tải danh sách điểm danh trong phòng học'
+          );
+        }
+      } finally {
+        if (silent) {
+          setAttendanceRefreshing(false);
+        } else {
+          setAttendanceLoading(false);
+        }
+      }
+    },
+    [accessData, effectiveToastError]
+  );
+
+  useEffect(() => {
+    if (!isAttendanceOpen || !accessData || accessData.user_role !== 'tutor') {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      void fetchInRoomAttendance(true);
+    }, IN_ROOM_PRESENCE_POLL_INTERVAL_MS);
+
+    return () => clearInterval(timer);
+  }, [isAttendanceOpen, accessData, fetchInRoomAttendance]);
+
+  const handleOpenInRoomAttendance = (): void => {
+    setIsAttendanceOpen(true);
+    void fetchInRoomAttendance(false);
+  };
+
+  const handleConfirmRollCall = async (): Promise<void> => {
+    if (!accessData || accessData.user_role !== 'tutor' || isSubmittingRollCall) return;
+    setIsSubmittingRollCall(true);
+    try {
+      const res = await classroomApi.rollCallAttendance(accessData.schedule_id);
+      if (res.success && res.data) {
+        setAttendanceOverview(res.data.overview);
+        setLastRollCallResult(res.data);
+        toast.success(
+          `Đã ghi nhận có mặt cho ${res.data.present_count}/${res.data.total_enrolled} học viên đang trong phòng!`
+        );
+      } else {
+        effectiveToastError(res.error || 'Không thể ghi nhận điểm danh lúc này');
+      }
+    } catch (err: unknown) {
+      const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+      effectiveToastError(
+        errCandidate?.response?.data?.error ||
+          errCandidate?.message ||
+          'Lỗi hệ thống khi điểm danh trực tiếp'
+      );
+    } finally {
+      setIsSubmittingRollCall(false);
+    }
+  };
+
   const handleExitClassroom = async (): Promise<void> => {
     await trackerRef.current?.handleLeft();
     effectiveNavigate('/courses');
@@ -350,6 +443,10 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
     (accessData.user_role === 'tutor' ? 'Gia Sư' : 'Học viên');
 
   const tutorControls = getTutorSessionControlState(accessData.user_role, sessionStatus);
+  const showInRoomAttendanceBtn = shouldShowInRoomAttendanceButton(
+    accessData.user_role,
+    sessionStatus
+  );
 
   return (
     <div className="classroom-page" data-testid="classroom-page">
@@ -360,6 +457,17 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
         </div>
 
         <div className="classroom-actions">
+          {showInRoomAttendanceBtn && (
+            <button
+              type="button"
+              className="btn-in-room-attendance"
+              data-testid="btn-in-room-attendance"
+              onClick={handleOpenInRoomAttendance}
+            >
+              Điểm danh
+            </button>
+          )}
+
           {tutorControls.showStartButton && (
             <button
               type="button"
@@ -434,6 +542,18 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
           }}
         />
       </div>
+
+      <InRoomAttendanceModal
+        isOpen={isAttendanceOpen}
+        onClose={() => setIsAttendanceOpen(false)}
+        overview={attendanceOverview}
+        isLoading={attendanceLoading}
+        isRefreshing={attendanceRefreshing}
+        isSubmittingRollCall={isSubmittingRollCall}
+        lastRollCallResult={lastRollCallResult}
+        onRefresh={() => fetchInRoomAttendance(true)}
+        onConfirmRollCall={handleConfirmRollCall}
+      />
     </div>
   );
 };

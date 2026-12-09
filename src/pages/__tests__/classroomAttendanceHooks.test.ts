@@ -11,6 +11,7 @@ import {
   getTutorSessionControlState,
   type JitsiExternalApiLike
 } from '../ClassroomPage';
+import { shouldShowInRoomAttendanceButton } from '../../utils/attendanceHelpers';
 import type { ClassroomAccessData } from '../../services/classroomApi';
 
 vi.mock('@jitsi/react-sdk', () => ({
@@ -234,6 +235,20 @@ describe('ClassroomPage – Jitsi Attendance Tracking [FE-ATT-01]', () => {
     );
     expect(html).toContain('data-testid="btn-start-session"');
     expect(html).toContain('Bắt đầu buổi học');
+    expect(html).toContain('data-testid="btn-in-room-attendance"');
+    expect(html).toContain('Điểm danh');
+
+    expect(shouldShowInRoomAttendanceButton('tutor', 'upcoming')).toBe(true);
+    expect(shouldShowInRoomAttendanceButton('tutor', 'ongoing')).toBe(true);
+    expect(shouldShowInRoomAttendanceButton('tutor', 'completed')).toBe(false);
+    expect(shouldShowInRoomAttendanceButton('student', 'ongoing')).toBe(false);
+
+    const studentHtml = renderToString(
+      React.createElement(ClassroomPage, {
+        initialAccessData: { ...tutorAccess, user_role: 'student', session_status: 'ongoing' }
+      })
+    );
+    expect(studentHtml).not.toContain('data-testid="btn-in-room-attendance"');
   });
 });
 
