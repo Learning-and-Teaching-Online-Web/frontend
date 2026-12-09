@@ -69,8 +69,10 @@ export const tutorApi = {
   },
 
   // Courses (My Courses for Tutor)
-  getMyCourses: async () => {
-    const res = await axiosClient.get('/courses/my-courses');
+  getMyCourses: async (params?: { page?: number; limit?: number; status?: string }) => {
+    const res = await axiosClient.get('/courses/my-courses', {
+      params: { limit: 100, ...params }
+    });
     return res.data;
   },
 

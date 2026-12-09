@@ -53,6 +53,22 @@
   gap: 10px;
 }
 
+.btn-in-room-attendance {
+  padding: 8px 14px;
+  border-radius: 6px;
+  background-color: #6366f1;
+  color: #ffffff;
+  border: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-in-room-attendance:hover {
+  background-color: #4f46e5;
+}
+
 .btn-session-start {
   padding: 8px 14px;
   border-radius: 6px;

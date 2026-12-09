@@ -6,6 +6,10 @@ import {
   isVideoCourseType,
   normalizeCourseFilterType
 } from '../../../utils/courseType';
+import { paginateItems } from '../../../utils/pagination';
+import { Pagination } from '../../Pagination';
+
+const TEACHER_COURSES_PAGE_SIZE = 6;
 
 interface CoursesTabProps {
   courses: any[];
@@ -28,6 +32,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 }) => {
   const [filterType, setFilterType] = useState<'all' | 'online' | 'video'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const filteredCourses = useMemo(() => {
     return courses.filter(course => {
@@ -45,6 +50,21 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       return true;
     });
   }, [courses, filterType, searchQuery]);
+
+  const pagination = useMemo(
+    () => paginateItems(filteredCourses, currentPage, TEACHER_COURSES_PAGE_SIZE),
+    [filteredCourses, currentPage]
+  );
+
+  const handleFilterChange = (nextFilter: 'all' | 'online' | 'video'): void => {
+    setFilterType(nextFilter);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string): void => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
 
   return (
     <div className="section-card">
@@ -71,7 +91,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
         {/* Quick Type Filter Tabs */}
         <div style={{ display: 'flex', gap: '6px' }}>
           <button
-            onClick={() => setFilterType('all')}
+            onClick={() => handleFilterChange('all')}
             style={{
               padding: '6px 14px',
               borderRadius: '6px',
@@ -86,7 +106,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             Tất cả ({courses.length})
           </button>
           <button
-            onClick={() => setFilterType('online')}
+            onClick={() => handleFilterChange('online')}
             style={{
               padding: '6px 14px',
               borderRadius: '6px',
@@ -101,7 +121,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             🔴 Online Live ({countCoursesByType(courses, 'online')})
           </button>
           <button
-            onClick={() => setFilterType('video')}
+            onClick={() => handleFilterChange('video')}
             style={{
               padding: '6px 14px',
               borderRadius: '6px',
@@ -123,7 +143,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             type="text"
             placeholder="Tìm khóa học của bạn..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={{
               width: '100%',
               padding: '6px 28px 6px 12px',
@@ -139,7 +159,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
       {/* Course Cards Grid */}
       <div className="course-db-grid">
-        {filteredCourses.map(course => {
+        {pagination.items.map(course => {
           const isVideo = isVideoCourseType(course.type);
           const lessonsCount = (course.lessons && course.lessons.length > 0) 
             ? course.lessons.length 
@@ -222,6 +242,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           </div>
         )}
       </div>
+
+      <Pagination
+        currentPage={pagination.currentPage}
+        totalPages={pagination.totalPages}
+        onPageChange={setCurrentPage}
+      />
     </div>
   );
 };
