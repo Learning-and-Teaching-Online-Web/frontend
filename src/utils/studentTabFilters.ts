@@ -1,6 +1,7 @@
-import type { ClassSession } from '../data/mockStudentData';
+import type { ClassSession, QuizAttempt } from '../data/mockStudentData';
 
 export type ScheduleStatusFilter = 'all' | 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
+export type QuizResultFilter = 'all' | 'passed' | 'failed';
 
 export interface ScheduleStatusCounts {
   all: number;
@@ -110,6 +111,61 @@ export function filterStudentSchedules(
       [session.courseTitle, session.sessionTitle, session.tutorName],
       options.searchQuery
     );
+  });
+}
+
+export interface QuizAttemptCounts {
+  all: number;
+  passed: number;
+  failed: number;
+}
+
+export interface StudentQuizFilterOptions {
+  resultFilter: QuizResultFilter;
+  courseTitle: string;
+  searchQuery: string;
+}
+
+/**
+ * Counts quiz attempts grouped by pass/fail result (optionally scoped to one course).
+ */
+export function countQuizAttemptResults(
+  attempts: readonly QuizAttempt[],
+  courseTitle: string = 'all'
+): QuizAttemptCounts {
+  const counts: QuizAttemptCounts = { all: 0, passed: 0, failed: 0 };
+
+  for (const attempt of attempts) {
+    if (courseTitle !== 'all' && attempt.courseTitle !== courseTitle) continue;
+    counts.all += 1;
+    if (attempt.isPassed) {
+      counts.passed += 1;
+    } else {
+      counts.failed += 1;
+    }
+  }
+
+  return counts;
+}
+
+/**
+ * Filters quiz attempts by pass/fail result, course title, and keyword query.
+ */
+export function filterQuizAttempts(
+  attempts: readonly QuizAttempt[],
+  options: StudentQuizFilterOptions
+): QuizAttempt[] {
+  return attempts.filter((attempt) => {
+    if (options.courseTitle !== 'all' && attempt.courseTitle !== options.courseTitle) {
+      return false;
+    }
+    if (options.resultFilter === 'passed' && !attempt.isPassed) {
+      return false;
+    }
+    if (options.resultFilter === 'failed' && attempt.isPassed) {
+      return false;
+    }
+    return matchesSearchQuery([attempt.quizTitle, attempt.courseTitle], options.searchQuery);
   });
 }
 

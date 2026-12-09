@@ -1,7 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { ChevronLeft, ChevronRight, Eye, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ChevronLeft, ChevronRight, Eye, Search, Sparkles, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { DEFAULT_QUIZ_PAGE_SIZE, paginateItems } from '../../../utils/pagination';
+import {
+  countQuizAttemptResults,
+  extractUniqueCourseTitles,
+  filterQuizAttempts,
+  type QuizResultFilter
+} from '../../../utils/studentTabFilters';
 import type { EnrolledCourse, QuizAttempt } from '../../../data/mockStudentData';
 import {
   GenerateQuizModal,
@@ -110,8 +116,48 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   const [resultModalData, setResultModalData] = useState<QuizResultData | null>(null);
   const [isLoadingResultDetail, setIsLoadingResultDetail] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [resultFilter, setResultFilter] = useState<QuizResultFilter>('all');
+  const [selectedCourse, setSelectedCourse] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const pagination = paginateItems(quizAttempts, currentPage, DEFAULT_QUIZ_PAGE_SIZE);
+  const courseOptions = useMemo(() => extractUniqueCourseTitles(quizAttempts), [quizAttempts]);
+  const resultCounts = useMemo(
+    () => countQuizAttemptResults(quizAttempts, selectedCourse),
+    [quizAttempts, selectedCourse]
+  );
+  const filteredAttempts = useMemo(
+    () =>
+      filterQuizAttempts(quizAttempts, {
+        resultFilter,
+        courseTitle: selectedCourse,
+        searchQuery
+      }),
+    [quizAttempts, resultFilter, selectedCourse, searchQuery]
+  );
+
+  const pagination = paginateItems(filteredAttempts, currentPage, DEFAULT_QUIZ_PAGE_SIZE);
+
+  const handleResultFilterChange = (nextFilter: QuizResultFilter): void => {
+    setResultFilter(nextFilter);
+    setCurrentPage(1);
+  };
+
+  const handleCourseFilterChange = (nextCourse: string): void => {
+    setSelectedCourse(nextCourse);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string): void => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleResetFilters = (): void => {
+    setResultFilter('all');
+    setSelectedCourse('all');
+    setSearchQuery('');
+    setCurrentPage(1);
+  };
 
   useEffect(() => {
     if (prefillQuiz?.lessonId || prefillQuiz?.topic || prefillQuiz?.courseId) {
@@ -262,6 +308,67 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Lưu trữ kết quả đánh giá năng lực của học viên</span>
       </div>
 
+      {quizAttempts.length > 0 && (
+        <div className="student-filter-toolbar" data-testid="student-quiz-filters">
+          <div className="student-filter-pills">
+            {[
+              { key: 'all' as const, label: `Tất cả (${resultCounts.all})` },
+              { key: 'passed' as const, label: `Đạt (${resultCounts.passed})` },
+              { key: 'failed' as const, label: `Không đạt (${resultCounts.failed})` }
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                data-testid={`quiz-filter-${tab.key}`}
+                className={`student-filter-pill ${resultFilter === tab.key ? 'active' : ''}`}
+                onClick={() => handleResultFilterChange(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="student-filter-controls">
+            <div className="student-search-box">
+              <Search size={15} className="student-search-icon" />
+              <input
+                type="text"
+                className="student-search-input"
+                data-testid="quiz-search-input"
+                placeholder="Tìm theo tên bài trắc nghiệm hoặc khóa học..."
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="student-search-clear"
+                  onClick={() => handleSearchChange('')}
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+
+            <select
+              className="student-course-select"
+              aria-label="Lọc theo khóa học"
+              data-testid="quiz-course-select"
+              value={selectedCourse}
+              onChange={(e) => handleCourseFilterChange(e.target.value)}
+            >
+              <option value="all">{`Tất cả khóa học (${courseOptions.length})`}</option>
+              {courseOptions.map((courseTitle) => (
+                <option key={courseTitle} value={courseTitle}>
+                  {courseTitle}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
       {/* Table of quiz attempts */}
       <div style={{ overflowX: 'auto' }}>
         <table className="quiz-list-table">
@@ -302,6 +409,23 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
             {quizAttempts.length === 0 && (
               <tr>
                 <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Chưa thực hiện bài kiểm tra nào.</td>
+              </tr>
+            )}
+            {quizAttempts.length > 0 && filteredAttempts.length === 0 && (
+              <tr>
+                <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-muted)' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                    <span>Không tìm thấy kết quả phù hợp với bộ lọc hiện tại.</span>
+                    <button
+                      type="button"
+                      className="student-filter-reset-btn"
+                      data-testid="btn-reset-quiz-filters"
+                      onClick={handleResetFilters}
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  </div>
+                </td>
               </tr>
             )}
           </tbody>
