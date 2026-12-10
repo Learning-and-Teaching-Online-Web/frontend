@@ -5,19 +5,40 @@ import { toast } from 'react-toastify';
 import {
   courseApi,
   mapBackendCourseToFrontend,
+  type LessonProgressDetail,
+  type SharedLessonQuizSummary,
   type StudentCourseScheduleAttendanceItem
 } from '../services/courseApi';
+import {
+  quizApi,
+  buildEnrichedSubmitResult,
+  mapSubmitResultToModalData,
+  type GeneratedQuizData,
+  type SharedLessonQuizDetail
+} from '../services/quizApi';
+import { LessonQuizPreviewModal } from '../components/teacher/LessonQuizPreviewModal';
 import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
 import {
   LessonAiSummaryCard,
   canAccessLessonAiContent,
-  hasLessonReadyAiSummary,
-  buildLessonQuizPracticeRoute
+  hasLessonReadyAiSummary
 } from '../components/student/LessonAiSummaryCard';
+import { LessonVideoPlayer } from '../components/student/LessonVideoPlayer';
+import {
+  QuizExamView,
+  type QuizAnswersMap,
+  type SubmitQuizAnswerPayload
+} from '../components/student/QuizExamView';
+import { QuizResultModal, type QuizResultData } from '../components/student/QuizResultModal';
 import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
 import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
+import {
+  extractYouTubeVideoId,
+  getLessonCompletionBadges,
+  isDirectHtml5VideoUrl
+} from '../utils/lessonCompletionHelpers';
 import {
   getCompletedSessionAttendanceBadge,
   getCourseDetailPermissions,
@@ -45,23 +66,32 @@ const CourseDetail: React.FC = () => {
   const [summaryErrorById, setSummaryErrorById] = useState<Record<string, string>>({});
   const [expandedSummaryLessonIds, setExpandedSummaryLessonIds] = useState<Record<string, boolean>>({});
   const [completedLessonIds, setCompletedLessonIds] = useState<string[]>([]);
-  const [updatingProgressLessonId, setUpdatingProgressLessonId] = useState<string | null>(null);
+  const [lessonProgressById, setLessonProgressById] = useState<Record<string, LessonProgressDetail>>({});
+  const [lessonQuizzesById, setLessonQuizzesById] = useState<Record<string, SharedLessonQuizSummary>>({});
+  const [liveModalWatchStats, setLiveModalWatchStats] = useState<{
+    lessonId: string;
+    watchedSeconds: number;
+    durationSeconds: number;
+  } | null>(null);
+  const [activeLessonQuiz, setActiveLessonQuiz] = useState<{
+    lessonId: string;
+    lessonTitle: string;
+    quiz: GeneratedQuizData;
+  } | null>(null);
+  const [loadingQuizLessonId, setLoadingQuizLessonId] = useState<string | null>(null);
+  const [isSubmittingLessonQuiz, setIsSubmittingLessonQuiz] = useState<boolean>(false);
+  const [lessonQuizResult, setLessonQuizResult] = useState<QuizResultData | null>(null);
+  const [lessonQuizResultOpen, setLessonQuizResultOpen] = useState<boolean>(false);
+  const [teacherPreviewQuiz, setTeacherPreviewQuiz] = useState<{
+    lessonId: string;
+    lessonTitle: string;
+    quiz: SharedLessonQuizDetail | null;
+  } | null>(null);
+  const [isLoadingTeacherPreviewQuiz, setIsLoadingTeacherPreviewQuiz] = useState<boolean>(false);
+  const [isRegeneratingTeacherQuiz, setIsRegeneratingTeacherQuiz] = useState<boolean>(false);
   const [myAttendances, setMyAttendances] = useState<
     Record<string, StudentCourseScheduleAttendanceItem>
   >({});
-
-  const getEmbedUrl = (url: string) => {
-    if (!url) return null;
-    if (url.includes('youtube.com/watch?v=')) {
-      const videoId = url.split('v=')[1]?.split('&')[0];
-      return `https://www.youtube.com/embed/${videoId}`;
-    }
-    if (url.includes('youtu.be/')) {
-      const videoId = url.split('youtu.be/')[1]?.split('?')[0];
-      return `https://www.youtube.com/embed/${videoId}`;
-    }
-    return null;
-  };
 
   // Auth states
   const isAuthenticated = authStorage.isAuthenticated();
@@ -110,33 +140,58 @@ const CourseDetail: React.FC = () => {
     myBooking
   });
 
-  const handleToggleLessonProgress = async (lessonItem: any) => {
-    const lessonId = String(lessonItem?.id || lessonItem?.lesson_id || '');
-    if (!courseId || !lessonId || updatingProgressLessonId === lessonId) return;
-    if (!isStudentProgressEligible) {
-      toast.error('Bạn cần đăng ký khóa học bằng tài khoản học viên để lưu tiến độ.');
-      return;
+  const applyProgressPayload = (data?: {
+    completed_lesson_ids?: string[];
+    lesson_progress_map?: Record<string, LessonProgressDetail>;
+  } | null) => {
+    if (!data) return;
+    if (Array.isArray(data.completed_lesson_ids)) {
+      setCompletedLessonIds(data.completed_lesson_ids);
     }
+    if (data.lesson_progress_map && typeof data.lesson_progress_map === 'object') {
+      setLessonProgressById(data.lesson_progress_map);
+    }
+  };
 
-    const currentlyCompleted = completedLessonIds.includes(lessonId);
-    const nextCompleted = !currentlyCompleted;
+  const refreshCourseProgress = async () => {
+    if (!courseId || authStorage.getUserRole() !== 'student') return;
     try {
-      setUpdatingProgressLessonId(lessonId);
-      const res = await courseApi.updateLessonProgress(courseId, lessonId, nextCompleted);
-      if (res?.success && res.data && Array.isArray(res.data.completed_lesson_ids)) {
-        setCompletedLessonIds(res.data.completed_lesson_ids);
-      } else {
-        setCompletedLessonIds((prev) =>
-          nextCompleted ? [...new Set([...prev, lessonId])] : prev.filter((id) => id !== lessonId)
-        );
+      const progressRes = await courseApi.getProgress(courseId);
+      if (progressRes?.success && progressRes.data) {
+        applyProgressPayload(progressRes.data);
       }
-      toast.success(
-        nextCompleted ? 'Đã đánh dấu hoàn thành bài học!' : 'Đã bỏ đánh dấu hoàn thành.'
-      );
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Không thể cập nhật tiến độ bài học.');
-    } finally {
-      setUpdatingProgressLessonId(null);
+    } catch (progressErr) {
+      console.error('Error refreshing course progress:', progressErr);
+    }
+  };
+
+  const handleReportWatchProgress = async (
+    lessonId: string,
+    watchedSeconds: number,
+    durationSeconds: number
+  ) => {
+    if (!courseId || !lessonId || !isStudentProgressEligible) return;
+    const prevDetail = lessonProgressById[lessonId];
+    const wasVideoQualified = Boolean(prevDetail?.video_qualified);
+    const wasCompleted = Boolean(prevDetail?.is_completed);
+
+    try {
+      const res = await courseApi.reportWatchProgress(courseId, lessonId, {
+        watched_seconds: watchedSeconds,
+        duration_seconds: durationSeconds
+      });
+      if (res?.success && res.data) {
+        applyProgressPayload(res.data);
+        const updatedDetail =
+          res.data.lesson_progress ?? res.data.lesson_progress_map?.[lessonId];
+        if (!wasCompleted && updatedDetail?.is_completed) {
+          toast.success('Chúc mừng! Bạn đã hoàn thành bài học (đủ 80% video & đạt Quiz)!');
+        } else if (!wasVideoQualified && updatedDetail?.video_qualified) {
+          toast.info('Bạn đã xem đủ 80% thời lượng video! Hãy làm bài Quiz của buổi học để hoàn thành.');
+        }
+      }
+    } catch (err) {
+      console.error('Error reporting video watch progress:', err);
     }
   };
 
@@ -200,17 +255,77 @@ const CourseDetail: React.FC = () => {
     }
   };
 
-  const handleNavigateToLessonQuiz = (lessonItem: any) => {
+  const handleNavigateToLessonQuiz = async (lessonItem: any) => {
     if (!hasLessonAccess) {
-      toast.error('Bạn cần đăng ký mua khóa học để luyện tập Quiz theo bài học!');
+      toast.error('Bạn cần đăng ký mua khóa học để làm bài Quiz theo bài học!');
       return;
     }
-    const targetCourseId = course?.course_id || courseId || '';
-    const targetLessonId = String(lessonItem.id || lessonItem.lesson_id || '');
-    if (!targetCourseId || !targetLessonId) return;
+    const targetLessonId = String(lessonItem?.id || lessonItem?.lesson_id || '');
+    if (!targetLessonId) return;
 
-    setSelectedLessonModal(null);
-    navigate(buildLessonQuizPracticeRoute(targetCourseId, targetLessonId, lessonItem.title || ''));
+    if (!isStudentProgressEligible) {
+      toast.info('Chỉ tài khoản học viên đã đăng ký mới cần làm Quiz hoàn thành buổi học.');
+      return;
+    }
+
+    try {
+      setLoadingQuizLessonId(targetLessonId);
+      const res = await quizApi.getOrGenerateLessonQuiz(targetLessonId);
+      if (res?.success && res.data) {
+        setSelectedLessonModal(null);
+        setActiveLessonQuiz({
+          lessonId: targetLessonId,
+          lessonTitle: lessonItem?.title || res.data.title,
+          quiz: res.data as GeneratedQuizData
+        });
+      } else {
+        toast.error(res?.error || 'Không thể tải bài Quiz của buổi học.');
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.error || 'Không thể tải bài Quiz của buổi học lúc này.'
+      );
+    } finally {
+      setLoadingQuizLessonId(null);
+    }
+  };
+
+  const handleSubmitSharedLessonQuiz = async (
+    answersPayload: SubmitQuizAnswerPayload[],
+    _answersMap: QuizAnswersMap,
+    durationSeconds: number
+  ) => {
+    if (!activeLessonQuiz) return;
+    setIsSubmittingLessonQuiz(true);
+    try {
+      const response = await quizApi.submitQuiz(activeLessonQuiz.quiz.quiz_id, {
+        answers: answersPayload,
+        durationSeconds
+      });
+
+      if (response?.success && response.data) {
+        const enriched = buildEnrichedSubmitResult(response.data, activeLessonQuiz.quiz);
+        setLessonQuizResult(mapSubmitResultToModalData(enriched));
+        setLessonQuizResultOpen(true);
+        const lessonTitle = activeLessonQuiz.lessonTitle;
+        setActiveLessonQuiz(null);
+        await refreshCourseProgress();
+
+        if (enriched.is_passed) {
+          toast.success(`Chúc mừng! Bạn đã đạt Quiz "${lessonTitle}" (${enriched.score}/10 điểm).`);
+        } else {
+          toast.warning(
+            `Bạn đạt ${enriched.score}/10 điểm (chưa đạt ${enriched.passing_score}/10). Hãy ôn lại và làm lại Quiz để hoàn thành buổi học!`
+          );
+        }
+      } else {
+        toast.error(response?.error || 'Không thể nộp bài kiểm tra.');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Lỗi hệ thống khi nộp bài kiểm tra.');
+    } finally {
+      setIsSubmittingLessonQuiz(false);
+    }
   };
 
   const fetchCourseComments = async (cId: string) => {
@@ -274,19 +389,35 @@ const CourseDetail: React.FC = () => {
           // Check enrollment status after course is loaded
           if (isAuthenticated) {
             await checkEnrollmentStatus(res.data.type || 'online');
-            if (authStorage.getUserRole() === 'student') {
-              try {
-                const progressRes = await courseApi.getProgress(courseId);
+            try {
+              const quizzesPromise = courseApi.getCourseLessonQuizzes(courseId);
+              if (authStorage.getUserRole() === 'student') {
+                const [progressRes, quizzesRes] = await Promise.allSettled([
+                  courseApi.getProgress(courseId),
+                  quizzesPromise
+                ]);
                 if (
-                  progressRes?.success &&
-                  progressRes.data &&
-                  Array.isArray(progressRes.data.completed_lesson_ids)
+                  progressRes.status === 'fulfilled' &&
+                  progressRes.value?.success &&
+                  progressRes.value.data
                 ) {
-                  setCompletedLessonIds(progressRes.data.completed_lesson_ids);
+                  applyProgressPayload(progressRes.value.data);
                 }
-              } catch (progressErr) {
-                console.error('Error fetching course progress:', progressErr);
+                if (
+                  quizzesRes.status === 'fulfilled' &&
+                  quizzesRes.value?.success &&
+                  quizzesRes.value.data
+                ) {
+                  setLessonQuizzesById(quizzesRes.value.data);
+                }
+              } else {
+                const quizzesRes = await quizzesPromise;
+                if (quizzesRes?.success && quizzesRes.data) {
+                  setLessonQuizzesById(quizzesRes.data);
+                }
               }
+            } catch (progressErr) {
+              console.error('Error fetching course progress:', progressErr);
             }
           }
         } else {
@@ -991,14 +1122,62 @@ const CourseDetail: React.FC = () => {
                     )}
                     {course.curriculum && course.curriculum.length > 0 ? (
                       course.curriculum.map((item: any, i: number) => {
-                        const embedUrl = getEmbedUrl(item.url);
+                        const lessonId = String(item.id || item.lesson_id || '');
+                        const canPlayInlineVideo = Boolean(
+                          extractYouTubeVideoId(item.url) || isDirectHtml5VideoUrl(item.url)
+                        );
                         const approvalStatus = item.approval_status || 'approved';
                         const isLessonApproved = approvalStatus === 'approved';
                         const canViewThisLesson = isAuthor || isAdmin || isLessonApproved;
                         const hasReadySummary = hasLessonReadyAiSummary(item);
                         const isExpandedSummary = Boolean(expandedSummaryLessonIds[item.id]);
-                        const isLessonCompleted = completedLessonIds.includes(String(item.id || ''));
-                        const isTogglingProgress = updatingProgressLessonId === String(item.id || '');
+                        const serverDetail = lessonProgressById[lessonId];
+                        const liveStat =
+                          liveModalWatchStats && liveModalWatchStats.lessonId === lessonId
+                            ? liveModalWatchStats
+                            : null;
+                        const mergedDetail: LessonProgressDetail | undefined =
+                          liveStat && liveStat.durationSeconds > 0
+                            ? {
+                                lesson_id: lessonId,
+                                watched_seconds: Math.max(
+                                  serverDetail?.watched_seconds ?? 0,
+                                  liveStat.watchedSeconds
+                                ),
+                                video_duration_seconds: Math.max(
+                                  serverDetail?.video_duration_seconds ?? 0,
+                                  liveStat.durationSeconds
+                                ),
+                                video_progress_percent: Math.max(
+                                  serverDetail?.video_progress_percent ?? 0,
+                                  Math.min(
+                                    100,
+                                    Math.round(
+                                      (liveStat.watchedSeconds / liveStat.durationSeconds) * 10000
+                                    ) / 100
+                                  )
+                                ),
+                                video_qualified:
+                                  Boolean(serverDetail?.video_qualified) ||
+                                  (liveStat.watchedSeconds / liveStat.durationSeconds) * 100 >= 80,
+                                quiz_passed: Boolean(serverDetail?.quiz_passed),
+                                is_completed: Boolean(serverDetail?.is_completed)
+                              }
+                            : serverDetail;
+                        const completionBadges = getLessonCompletionBadges(
+                          mergedDetail ||
+                            (completedLessonIds.includes(lessonId)
+                              ? {
+                                  lesson_id: lessonId,
+                                  video_qualified: true,
+                                  video_progress_percent: 100,
+                                  quiz_passed: true,
+                                  is_completed: true
+                                }
+                              : null)
+                        );
+                        const sharedQuizInfo = lessonQuizzesById[lessonId];
+                        const isLoadingQuiz = loadingQuizLessonId === lessonId;
                         return (
                           <div
                             key={item.id || i}
@@ -1097,27 +1276,66 @@ const CourseDetail: React.FC = () => {
                                 )}
 
                                 {isStudentProgressEligible && isLessonApproved && (
-                                  <button
-                                    type="button"
-                                    disabled={isTogglingProgress}
-                                    onClick={() => handleToggleLessonProgress(item)}
+                                  <div
                                     style={{
-                                      border: isLessonCompleted ? '1px solid #10b981' : '1px solid #cbd5e1',
-                                      background: isLessonCompleted ? '#ecfdf5' : '#ffffff',
-                                      color: isLessonCompleted ? '#047857' : '#475569',
-                                      fontSize: '12.5px',
-                                      fontWeight: 600,
-                                      padding: '6px 11px',
-                                      borderRadius: '6px',
-                                      cursor: isTogglingProgress ? 'not-allowed' : 'pointer',
                                       display: 'inline-flex',
                                       alignItems: 'center',
-                                      gap: '5px'
+                                      gap: '6px',
+                                      flexWrap: 'wrap'
                                     }}
                                   >
-                                    <CheckCircle2 size={14} />
-                                    {isLessonCompleted ? 'Đã hoàn thành' : 'Đánh dấu đã học'}
-                                  </button>
+                                    <span
+                                      data-testid="lesson-video-condition-badge"
+                                      style={{
+                                        fontSize: '12px',
+                                        fontWeight: 600,
+                                        padding: '5px 10px',
+                                        borderRadius: '999px',
+                                        background: completionBadges.videoQualified ? '#ecfdf5' : '#f8fafc',
+                                        color: completionBadges.videoQualified ? '#047857' : '#475569',
+                                        border: completionBadges.videoQualified
+                                          ? '1px solid #a7f3d0'
+                                          : '1px solid #cbd5e1'
+                                      }}
+                                    >
+                                      {completionBadges.videoLabel}
+                                    </span>
+                                    <span
+                                      data-testid="lesson-quiz-condition-badge"
+                                      style={{
+                                        fontSize: '12px',
+                                        fontWeight: 600,
+                                        padding: '5px 10px',
+                                        borderRadius: '999px',
+                                        background: completionBadges.quizPassed ? '#ecfdf5' : '#fffbeb',
+                                        color: completionBadges.quizPassed ? '#047857' : '#b45309',
+                                        border: completionBadges.quizPassed
+                                          ? '1px solid #a7f3d0'
+                                          : '1px solid #fde68a'
+                                      }}
+                                    >
+                                      {completionBadges.quizLabel}
+                                    </span>
+                                    {completionBadges.isCompleted && (
+                                      <span
+                                        data-testid="lesson-completed-badge"
+                                        style={{
+                                          fontSize: '12px',
+                                          fontWeight: 700,
+                                          padding: '5px 10px',
+                                          borderRadius: '999px',
+                                          background: '#dcfce7',
+                                          color: '#15803d',
+                                          border: '1px solid #86efac',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px'
+                                        }}
+                                      >
+                                        <CheckCircle2 size={13} /> Đã hoàn thành
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
 
                                 {hasLessonAccess && canViewThisLesson && (hasReadySummary || item.summary_status === 'processing') && (
@@ -1142,14 +1360,88 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
-                                {hasLessonAccess && canViewThisLesson && hasReadySummary && (
+                                {isStudentProgressEligible && isLessonApproved && (
                                   <button
                                     type="button"
-                                    onClick={() => handleNavigateToLessonQuiz(item)}
+                                    disabled={isLoadingQuiz}
+                                    onClick={() => void handleNavigateToLessonQuiz(item)}
+                                    data-testid={`btn-lesson-shared-quiz-${lessonId}`}
+                                    title={
+                                      sharedQuizInfo
+                                        ? `${sharedQuizInfo.title} (${sharedQuizInfo.question_count} câu)`
+                                        : 'Làm bài Quiz chung để hoàn thành buổi học'
+                                    }
                                     style={{
                                       border: 'none',
-                                      background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                                      background: completionBadges.quizPassed
+                                        ? 'linear-gradient(135deg, #059669, #10b981)'
+                                        : 'linear-gradient(135deg, #4f46e5, #7c3aed)',
                                       color: '#fff',
+                                      fontSize: '13px',
+                                      fontWeight: 600,
+                                      padding: '6px 12px',
+                                      borderRadius: '6px',
+                                      cursor: isLoadingQuiz ? 'wait' : 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                      opacity: isLoadingQuiz ? 0.7 : 1
+                                    }}
+                                  >
+                                    <Target size={14} />
+                                    {isLoadingQuiz
+                                      ? 'Đang tải đề Quiz...'
+                                      : completionBadges.quizPassed
+                                        ? 'Làm lại Quiz'
+                                        : 'Làm Quiz bài học'}
+                                  </button>
+                                )}
+
+                                {(isAuthor || isAdmin) && isLessonApproved && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setTeacherPreviewQuiz({
+                                        lessonId,
+                                        lessonTitle: item.title,
+                                        quiz: null
+                                      });
+                                      setIsLoadingTeacherPreviewQuiz(true);
+                                      try {
+                                        const qRes = await quizApi.getOrGenerateLessonQuiz(lessonId);
+                                        if (qRes?.success && qRes.data) {
+                                          setTeacherPreviewQuiz({
+                                            lessonId,
+                                            lessonTitle: item.title,
+                                            quiz: qRes.data
+                                          });
+                                          setLessonQuizzesById((prev) => ({
+                                            ...prev,
+                                            [lessonId]: {
+                                              quiz_id: qRes.data.quiz_id,
+                                              lesson_id: lessonId,
+                                              title: qRes.data.title,
+                                              passing_score: qRes.data.passing_score ?? 5,
+                                              question_count: qRes.data.questions?.length ?? 5,
+                                              generated_by_ai: Boolean(qRes.data.generated_by_ai),
+                                              created_at: prev[lessonId]?.created_at || new Date().toISOString()
+                                            }
+                                          }));
+                                        } else {
+                                          toast.error(qRes?.error || 'Không thể tải Quiz chung.');
+                                          setTeacherPreviewQuiz(null);
+                                        }
+                                      } catch (err: any) {
+                                        toast.error(err?.response?.data?.error || 'Không thể tải Quiz chung.');
+                                        setTeacherPreviewQuiz(null);
+                                      } finally {
+                                        setIsLoadingTeacherPreviewQuiz(false);
+                                      }
+                                    }}
+                                    style={{
+                                      border: '1px solid #ddd6fe',
+                                      background: '#faf5ff',
+                                      color: '#6d28d9',
                                       fontSize: '13px',
                                       fontWeight: 600,
                                       padding: '6px 12px',
@@ -1160,12 +1452,15 @@ const CourseDetail: React.FC = () => {
                                       gap: '5px'
                                     }}
                                   >
-                                    <Target size={14} /> 🎯 Luyện tập Quiz
+                                    <Target size={14} />{' '}
+                                    {sharedQuizInfo
+                                      ? `Xem Quiz chung (${sharedQuizInfo.question_count} câu)`
+                                      : 'Xem / Sinh Quiz chung'}
                                   </button>
                                 )}
 
                                 {permissions.canShowWatchVideoButton && canViewThisLesson && item.url && item.url !== '#' ? (
-                                  embedUrl ? (
+                                  canPlayInlineVideo ? (
                                     <button
                                       onClick={() => handleOpenLessonModal(item)}
                                       style={{
@@ -1585,85 +1880,230 @@ const CourseDetail: React.FC = () => {
         </div>
       </div>
       {/* Video Modal Player */}
-      {selectedLessonModal && (
-        <div className="modal-overlay" style={{ zIndex: 1000 }}>
-          <div className="modal-card" style={{ maxWidth: '860px', width: '95%', padding: '20px', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div className="modal-header" style={{ marginBottom: '15px' }}>
-              <div>
-                <h3 style={{ fontSize: '18px', margin: 0 }}>{selectedLessonModal.title}</h3>
-                {selectedLessonModal.description && (
-                  <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>{selectedLessonModal.description}</p>
-                )}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                {isStudentProgressEligible && (() => {
-                  const modalLessonId = String(selectedLessonModal.id || '');
-                  const isDone = completedLessonIds.includes(modalLessonId);
-                  const isBusy = updatingProgressLessonId === modalLessonId;
-                  return (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleToggleLessonProgress(selectedLessonModal)}
-                      style={{
-                        border: isDone ? '1px solid #10b981' : '1px solid #cbd5e1',
-                        background: isDone ? '#ecfdf5' : '#ffffff',
-                        color: isDone ? '#047857' : '#334155',
-                        fontSize: '13px',
-                        fontWeight: 600,
-                        padding: '6px 12px',
-                        borderRadius: '8px',
-                        cursor: isBusy ? 'not-allowed' : 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px'
-                      }}
-                    >
-                      <CheckCircle2 size={15} />
-                      {isDone ? 'Đã hoàn thành' : 'Đánh dấu đã học'}
-                    </button>
-                  );
-                })()}
-                <button onClick={() => setSelectedLessonModal(null)} className="btn-close" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
-              </div>
-            </div>
+      {selectedLessonModal && (() => {
+        const modalLessonId = String(selectedLessonModal.id || selectedLessonModal.lesson_id || '');
+        const modalDetail = lessonProgressById[modalLessonId];
+        const modalLiveStat =
+          liveModalWatchStats && liveModalWatchStats.lessonId === modalLessonId
+            ? liveModalWatchStats
+            : null;
+        const modalMerged: LessonProgressDetail | undefined =
+          modalLiveStat && modalLiveStat.durationSeconds > 0
+            ? {
+                lesson_id: modalLessonId,
+                watched_seconds: Math.max(
+                  modalDetail?.watched_seconds ?? 0,
+                  modalLiveStat.watchedSeconds
+                ),
+                video_duration_seconds: Math.max(
+                  modalDetail?.video_duration_seconds ?? 0,
+                  modalLiveStat.durationSeconds
+                ),
+                video_progress_percent: Math.max(
+                  modalDetail?.video_progress_percent ?? 0,
+                  Math.min(
+                    100,
+                    Math.round((modalLiveStat.watchedSeconds / modalLiveStat.durationSeconds) * 10000) / 100
+                  )
+                ),
+                video_qualified:
+                  Boolean(modalDetail?.video_qualified) ||
+                  (modalLiveStat.watchedSeconds / modalLiveStat.durationSeconds) * 100 >= 80,
+                quiz_passed: Boolean(modalDetail?.quiz_passed),
+                is_completed: Boolean(modalDetail?.is_completed)
+              }
+            : modalDetail;
+        const modalBadges = getLessonCompletionBadges(
+          modalMerged ||
+            (completedLessonIds.includes(modalLessonId)
+              ? {
+                  lesson_id: modalLessonId,
+                  video_qualified: true,
+                  video_progress_percent: 100,
+                  quiz_passed: true,
+                  is_completed: true
+                }
+              : null)
+        );
+        const modalQuizLoading = loadingQuizLessonId === modalLessonId;
 
-            {getEmbedUrl(selectedLessonModal.url) ? (
-              <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, overflow: 'hidden', borderRadius: '10px', background: '#000' }}>
-                <iframe
-                  src={getEmbedUrl(selectedLessonModal.url)!}
-                  title={selectedLessonModal.title}
-                  style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 0 }}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
+        return (
+          <div className="modal-overlay" style={{ zIndex: 1000 }}>
+            <div className="modal-card" style={{ maxWidth: '860px', width: '95%', padding: '20px', maxHeight: '90vh', overflowY: 'auto' }}>
+              <div className="modal-header" style={{ marginBottom: '15px', gap: '12px', flexWrap: 'wrap' }}>
+                <div>
+                  <h3 style={{ fontSize: '18px', margin: 0 }}>{selectedLessonModal.title}</h3>
+                  {selectedLessonModal.description && (
+                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>{selectedLessonModal.description}</p>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {isStudentProgressEligible && (
+                    <>
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          padding: '5px 10px',
+                          borderRadius: '999px',
+                          background: modalBadges.videoQualified ? '#ecfdf5' : '#f8fafc',
+                          color: modalBadges.videoQualified ? '#047857' : '#475569',
+                          border: modalBadges.videoQualified ? '1px solid #a7f3d0' : '1px solid #cbd5e1'
+                        }}
+                      >
+                        {modalBadges.videoLabel}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          padding: '5px 10px',
+                          borderRadius: '999px',
+                          background: modalBadges.quizPassed ? '#ecfdf5' : '#fffbeb',
+                          color: modalBadges.quizPassed ? '#047857' : '#b45309',
+                          border: modalBadges.quizPassed ? '1px solid #a7f3d0' : '1px solid #fde68a'
+                        }}
+                      >
+                        {modalBadges.quizLabel}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={modalQuizLoading}
+                        onClick={() => void handleNavigateToLessonQuiz(selectedLessonModal)}
+                        style={{
+                          border: 'none',
+                          background: modalBadges.quizPassed
+                            ? 'linear-gradient(135deg, #059669, #10b981)'
+                            : 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                          color: '#ffffff',
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: modalQuizLoading ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}
+                      >
+                        <Target size={14} />
+                        {modalQuizLoading
+                          ? 'Đang tải đề...'
+                          : modalBadges.quizPassed
+                            ? 'Làm lại Quiz'
+                            : 'Làm Quiz bài học'}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectedLessonModal(null);
+                      setLiveModalWatchStats(null);
+                    }}
+                    className="btn-close"
+                    style={{ border: 'none', background: 'none', cursor: 'pointer' }}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
               </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '30px' }}>
-                <a
-                  href={selectedLessonModal.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 20px', background: 'var(--primary)', color: '#fff', borderRadius: '6px', textDecoration: 'none', fontWeight: 600 }}
-                >
-                  <ExternalLink size={18} /> Mở tệp / Bài học ở cửa sổ mới
-                </a>
-              </div>
-            )}
 
-            {hasLessonAccess && (hasLessonReadyAiSummary(selectedLessonModal) || selectedLessonModal.summary_status === 'processing' || Boolean(lessonSummariesById[selectedLessonModal.id])) && (
-              <LessonAiSummaryCard
-                lessonTitle={selectedLessonModal.title}
-                summaryDetail={lessonSummariesById[selectedLessonModal.id] || null}
-                summaryStatus={selectedLessonModal.summary_status}
-                isLoading={Boolean(loadingSummaryIds[selectedLessonModal.id])}
-                errorMessage={summaryErrorById[selectedLessonModal.id] || null}
-                onPracticeQuiz={() => handleNavigateToLessonQuiz(selectedLessonModal)}
+              <LessonVideoPlayer
+                lessonId={modalLessonId}
+                title={selectedLessonModal.title}
+                videoUrl={selectedLessonModal.url}
+                canTrackProgress={isStudentProgressEligible}
+                onLiveStatsChange={(watchedSeconds, durationSeconds) => {
+                  setLiveModalWatchStats({ lessonId: modalLessonId, watchedSeconds, durationSeconds });
+                }}
+                onReportProgress={(watchedSeconds, durationSeconds) => {
+                  void handleReportWatchProgress(modalLessonId, watchedSeconds, durationSeconds);
+                }}
               />
-            )}
+
+              {hasLessonAccess && (hasLessonReadyAiSummary(selectedLessonModal) || selectedLessonModal.summary_status === 'processing' || Boolean(lessonSummariesById[selectedLessonModal.id])) && (
+                <LessonAiSummaryCard
+                  lessonTitle={selectedLessonModal.title}
+                  summaryDetail={lessonSummariesById[selectedLessonModal.id] || null}
+                  summaryStatus={selectedLessonModal.summary_status}
+                  isLoading={Boolean(loadingSummaryIds[selectedLessonModal.id])}
+                  errorMessage={summaryErrorById[selectedLessonModal.id] || null}
+                  onPracticeQuiz={() => void handleNavigateToLessonQuiz(selectedLessonModal)}
+                />
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Shared Lesson Quiz Exam Overlay */}
+      {activeLessonQuiz && (
+        <div className="modal-overlay" style={{ zIndex: 1100, overflowY: 'auto', padding: '24px 12px' }}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: '920px', width: '100%', padding: '24px', maxHeight: '92vh', overflowY: 'auto' }}
+          >
+            <QuizExamView
+              quiz={activeLessonQuiz.quiz}
+              isSubmitting={isSubmittingLessonQuiz}
+              onSubmit={handleSubmitSharedLessonQuiz}
+              onExit={() => setActiveLessonQuiz(null)}
+            />
           </div>
         </div>
       )}
+
+      {/* Shared Lesson Quiz Result Modal */}
+      <QuizResultModal
+        isOpen={lessonQuizResultOpen}
+        onClose={() => setLessonQuizResultOpen(false)}
+        result={lessonQuizResult}
+      />
+
+      {/* Tutor / Admin Shared Quiz Preview Modal */}
+      <LessonQuizPreviewModal
+        isOpen={Boolean(teacherPreviewQuiz)}
+        onClose={() => setTeacherPreviewQuiz(null)}
+        lessonTitle={teacherPreviewQuiz?.lessonTitle}
+        quiz={teacherPreviewQuiz?.quiz ?? null}
+        isLoading={isLoadingTeacherPreviewQuiz}
+        isRegenerating={isRegeneratingTeacherQuiz}
+        onRegenerate={
+          teacherPreviewQuiz
+            ? async () => {
+                setIsRegeneratingTeacherQuiz(true);
+                try {
+                  const res = await quizApi.regenerateLessonQuiz(teacherPreviewQuiz.lessonId);
+                  if (res?.success && res.data) {
+                    setTeacherPreviewQuiz({
+                      ...teacherPreviewQuiz,
+                      quiz: res.data
+                    });
+                    setLessonQuizzesById((prev) => ({
+                      ...prev,
+                      [teacherPreviewQuiz.lessonId]: {
+                        quiz_id: res.data.quiz_id,
+                        lesson_id: teacherPreviewQuiz.lessonId,
+                        title: res.data.title,
+                        passing_score: res.data.passing_score ?? 5,
+                        question_count: res.data.questions?.length ?? 5,
+                        generated_by_ai: true,
+                        created_at: new Date().toISOString()
+                      }
+                    }));
+                    toast.success('Đã tạo lại đề Quiz chung mới cho bài giảng!');
+                  } else {
+                    toast.error(res?.error || 'Không thể sinh lại đề Quiz.');
+                  }
+                } catch (err: any) {
+                  toast.error(err?.response?.data?.error || 'Không thể sinh lại đề Quiz.');
+                } finally {
+                  setIsRegeneratingTeacherQuiz(false);
+                }
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };
