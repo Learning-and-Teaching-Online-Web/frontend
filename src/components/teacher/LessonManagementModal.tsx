@@ -594,11 +594,12 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                       borderRadius: '10px',
                       transition: 'all 0.2s ease'
                     }}>
+                      {/* Hàng 1: Tiêu đề + Trạng thái kiểm duyệt + Thao tác cơ bản */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '220px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
                           <div style={{
-                            width: '36px',
-                            height: '36px',
+                            width: '34px',
+                            height: '34px',
                             borderRadius: '8px',
                             background: '#eff6ff',
                             color: '#2563eb',
@@ -607,7 +608,7 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                             justifyContent: 'center',
                             flexShrink: 0
                           }}>
-                            <Video size={18} />
+                            <Video size={17} />
                           </div>
                           <div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -633,37 +634,6 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                               >
                                 {approvalBadge.label}
                               </span>
-                              <span
-                                className={`lesson-summary-badge ${badge.status}`}
-                                style={{
-                                  fontSize: '11.5px',
-                                  fontWeight: 600,
-                                  background: badge.bg,
-                                  color: badge.color,
-                                  border: `1px solid ${badge.border}`,
-                                  padding: '2px 8px',
-                                  borderRadius: '999px'
-                                }}
-                              >
-                                {badge.label}
-                              </span>
-                              {approvalBadge.status === 'approved' && (
-                                <span
-                                  style={{
-                                    fontSize: '11.5px',
-                                    fontWeight: 600,
-                                    background: sharedQuizzesById[id] ? '#f5f3ff' : '#f8fafc',
-                                    color: sharedQuizzesById[id] ? '#6d28d9' : '#64748b',
-                                    border: sharedQuizzesById[id] ? '1px solid #ddd6fe' : '1px solid #cbd5e1',
-                                    padding: '2px 8px',
-                                    borderRadius: '999px'
-                                  }}
-                                >
-                                  {sharedQuizzesById[id]
-                                    ? `🎯 Quiz chung (${sharedQuizzesById[id].question_count} câu)`
-                                    : 'Chưa có Quiz chung'}
-                                </span>
-                              )}
                             </div>
                             {les.description && (
                               <div style={{ fontSize: '12px', color: 'var(--text-light)', marginTop: '2px' }}>
@@ -673,90 +643,7 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flexShrink: 0 }}>
-                          <button
-                            type="button"
-                            onClick={() => (isSummaryOpen ? onCloseLessonSummary?.() : onOpenLessonSummary?.(les))}
-                            className="btn-secondary-db"
-                            style={{
-                              padding: '5px 10px',
-                              fontSize: '12px',
-                              background: isSummaryOpen ? '#4f46e5' : '#eef2ff',
-                              color: isSummaryOpen ? '#ffffff' : '#4338ca',
-                              border: isSummaryOpen ? '1px solid #4f46e5' : '1px solid #c7d2fe',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}
-                            title="Xem hoặc chỉnh sửa tóm tắt AI"
-                          >
-                            <Sparkles size={13} /> {isSummaryOpen ? 'Ẩn tóm tắt' : 'Xem / Sửa tóm tắt'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isRegenerating}
-                            onClick={() => onRegenerateLessonSummary?.(les)}
-                            className="btn-secondary-db"
-                            style={{
-                              padding: '5px 10px',
-                              fontSize: '12px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              opacity: isRegenerating ? 0.6 : 1
-                            }}
-                            title="Yêu cầu AI tạo lại tóm tắt cho bài học này"
-                          >
-                            <RefreshCw size={13} /> Tạo lại tóm tắt
-                          </button>
-                          {approvalBadge.status === 'approved' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => void handleOpenPreviewSharedQuiz(les)}
-                                className="btn-secondary-db"
-                                data-testid={`btn-tutor-preview-quiz-${id}`}
-                                style={{
-                                  padding: '5px 10px',
-                                  fontSize: '12px',
-                                  background: '#eef2ff',
-                                  color: '#4338ca',
-                                  border: '1px solid #c7d2fe',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                                title="Xem nội dung câu hỏi & đáp án của Quiz chung"
-                              >
-                                <Eye size={13} /> Xem Quiz
-                              </button>
-                              <button
-                                type="button"
-                                disabled={regeneratingQuizLessonId === id}
-                                onClick={() => void handleRegenerateSharedQuiz(les)}
-                                className="btn-secondary-db"
-                                style={{
-                                  padding: '5px 10px',
-                                  fontSize: '12px',
-                                  background: '#faf5ff',
-                                  color: '#6d28d9',
-                                  border: '1px solid #ddd6fe',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  opacity: regeneratingQuizLessonId === id ? 0.6 : 1
-                                }}
-                                title="Tạo hoặc làm mới đề Quiz dùng chung cho tất cả học viên ở bài này"
-                              >
-                                <Target size={13} />{' '}
-                                {regeneratingQuizLessonId === id
-                                  ? 'Đang sinh Quiz...'
-                                  : sharedQuizzesById[id]
-                                    ? 'Tạo lại Quiz'
-                                    : 'Sinh Quiz chung'}
-                              </button>
-                            </>
-                          )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                           {les.video_url && (
                             <a
                               href={les.video_url}
@@ -803,6 +690,112 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                             <Trash2 size={13} /> Xóa
                           </button>
                         </div>
+                      </div>
+
+                      {/* Hàng 2: Công cụ AI Tóm tắt & Quiz chung gọn gàng */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          flexWrap: 'wrap',
+                          paddingTop: '8px',
+                          borderTop: '1px dashed #e2e8f0'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span
+                            className={`lesson-summary-badge ${badge.status}`}
+                            style={{
+                              fontSize: '11.5px',
+                              fontWeight: 600,
+                              background: badge.bg,
+                              color: badge.color,
+                              border: `1px solid ${badge.border}`,
+                              padding: '3px 8px',
+                              borderRadius: '6px'
+                            }}
+                          >
+                            {badge.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => (isSummaryOpen ? onCloseLessonSummary?.() : onOpenLessonSummary?.(les))}
+                            className="btn-secondary-db"
+                            style={{
+                              padding: '4px 9px',
+                              fontSize: '12px',
+                              background: isSummaryOpen ? '#4f46e5' : '#eef2ff',
+                              color: isSummaryOpen ? '#ffffff' : '#4338ca',
+                              border: isSummaryOpen ? '1px solid #4f46e5' : '1px solid #c7d2fe',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px'
+                            }}
+                            title="Xem hoặc chỉnh sửa tóm tắt AI"
+                          >
+                            <Sparkles size={12} /> {isSummaryOpen ? 'Ẩn tóm tắt' : 'Xem / Sửa tóm tắt'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRegenerating}
+                            onClick={() => onRegenerateLessonSummary?.(les)}
+                            className="btn-secondary-db"
+                            style={{
+                              padding: '4px 9px',
+                              fontSize: '12px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              opacity: isRegenerating ? 0.6 : 1
+                            }}
+                            title="Yêu cầu AI tạo lại tóm tắt cho bài học này"
+                          >
+                            <RefreshCw size={12} /> Tạo lại tóm tắt
+                          </button>
+                        </div>
+
+                        {approvalBadge.status === 'approved' && (
+                          <button
+                            type="button"
+                            disabled={regeneratingQuizLessonId === id}
+                            onClick={() =>
+                              sharedQuizzesById[id]
+                                ? void handleOpenPreviewSharedQuiz(les)
+                                : void handleRegenerateSharedQuiz(les)
+                            }
+                            className="btn-secondary-db"
+                            data-testid={`btn-tutor-preview-quiz-${id}`}
+                            style={{
+                              padding: '4px 11px',
+                              fontSize: '12px',
+                              background: sharedQuizzesById[id] ? '#f5f3ff' : '#faf5ff',
+                              color: '#6d28d9',
+                              border: '1px solid #ddd6fe',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              fontWeight: 600,
+                              opacity: regeneratingQuizLessonId === id ? 0.6 : 1
+                            }}
+                            title={
+                              sharedQuizzesById[id]
+                                ? 'Xem câu hỏi, đáp án đúng & tạo lại Quiz chung'
+                                : 'Sinh đề Quiz chung cho tất cả học viên ở bài này'
+                            }
+                          >
+                            {sharedQuizzesById[id] ? (
+                              <>
+                                <Eye size={13} /> {`Quiz chung (${sharedQuizzesById[id].question_count} câu)`}
+                              </>
+                            ) : (
+                              <>
+                                <Target size={13} /> {regeneratingQuizLessonId === id ? 'Đang sinh Quiz...' : 'Sinh Quiz chung'}
+                              </>
+                            )}
+                          </button>
+                        )}
                       </div>
 
                       {approvalBadge.status === 'rejected' && les.rejection_reason && (
