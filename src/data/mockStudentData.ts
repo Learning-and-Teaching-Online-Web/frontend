@@ -1,5 +1,6 @@
 export interface StudentProfile {
   student_id: string;
+  student_code?: string | null;
   fullName: string;
   email: string;
   phone: string;
@@ -85,6 +86,7 @@ export interface FavoriteTutor {
 // Default student profile structure
 export const initialStudentProfile: StudentProfile = {
   student_id: "",
+  student_code: null,
   fullName: "",
   email: "",
   phone: "",

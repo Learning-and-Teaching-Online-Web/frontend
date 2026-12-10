@@ -1,4 +1,5 @@
 import React from 'react';
+import { StudentCodeBadge } from '../StudentCodeBadge';
 
 interface BookingsTabProps {
   bookings: any[];
@@ -36,6 +37,7 @@ export const BookingsTab: React.FC<BookingsTabProps> = ({
           <tbody>
             {bookings.map(b => {
               const studentName = b.student?.full_name || b.student?.user?.full_name || b.student?.user?.email?.split('@')[0] || b.student_name || 'Học sinh';
+              const studentCode = b.student?.student_code ?? b.student?.user?.student_code ?? b.student_code ?? null;
               const studentEmail = b.student?.user?.email || b.student_email || '';
               const studentAvatar = b.student?.user?.avatar_url || b.student_avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=60';
               const courseTitle = b.course?.title || b.course_title || 'Khóa học';
@@ -47,7 +49,13 @@ export const BookingsTab: React.FC<BookingsTabProps> = ({
                     <div className="user-cell">
                       <img src={studentAvatar} alt={studentName} />
                       <div>
-                        <span className="user-name">{studentName}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span className="user-name">{studentName}</span>
+                          <StudentCodeBadge
+                            studentCode={studentCode}
+                            studentId={b.student_id || b.booking_id}
+                          />
+                        </div>
                         <span className="user-sub">{studentEmail}</span>
                       </div>
                     </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Save, Camera } from 'lucide-react';
+import { Save, Camera, Copy, Check } from 'lucide-react';
+import { toast } from 'react-toastify';
 import type { StudentProfile } from '../../../data/mockStudentData';
 import tutorApi from '../../../services/tutorApi';
 import '../../../styles/student/ProfileTab.css';
@@ -41,6 +42,21 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   handlers
 }) => {
   const [gradesList, setGradesList] = useState<{ grade_id: string; name: string }[]>([]);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const handleCopyStudentCode = async () => {
+    if (!profile.student_code) return;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(profile.student_code);
+      }
+      setCopiedCode(true);
+      toast.success(`Đã sao chép mã học viên ${profile.student_code}`);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      toast.error('Không thể sao chép tự động, vui lòng bôi đen để sao chép.');
+    }
+  };
 
   useEffect(() => {
     tutorApi.getAllGrades().then((res) => {
@@ -98,6 +114,54 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </div>
 
         <div className="profile-form-grid">
+          {/* 0. Student Code (Read-only + Copy) */}
+          <div className="profile-form-group" style={{ gridColumn: '1 / -1' }}>
+            <label htmlFor="studentCode">Mã học viên (Định danh điểm danh &amp; quản lý)</label>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+              <input
+                type="text"
+                id="studentCode"
+                data-testid="profile-student-code-input"
+                className="profile-form-input"
+                value={profile.student_code || 'Chưa cấp mã'}
+                readOnly
+                disabled
+                style={{
+                  backgroundColor: '#f8fafc',
+                  cursor: 'default',
+                  color: profile.student_code ? '#3730a3' : 'var(--text-light)',
+                  fontWeight: 700,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  letterSpacing: '0.5px',
+                }}
+              />
+              {profile.student_code && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyStudentCode()}
+                  data-testid="btn-copy-student-code"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '10px 16px',
+                    borderRadius: '8px',
+                    border: '1px solid #c7d2fe',
+                    backgroundColor: '#eef2ff',
+                    color: '#3730a3',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {copiedCode ? <Check size={15} /> : <Copy size={15} />}
+                  <span>{copiedCode ? 'Đã sao chép' : 'Sao chép'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* 1. Full Name */}
           <div className="profile-form-group">
             <label htmlFor="fullName">Họ và tên *</label>

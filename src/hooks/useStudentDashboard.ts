@@ -273,6 +273,7 @@ export const useStudentDashboard = () => {
           const dbUser = profileRes.data;
           const mappedProfile: StudentProfile = {
             student_id: dbUser.user_id,
+            student_code: dbUser.student_code ?? dbUser.metadata?.student_code ?? null,
             fullName: dbUser.full_name || '',
             email: dbUser.email || '',
             phone: dbUser.phone || '',
