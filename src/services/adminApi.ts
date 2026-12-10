@@ -55,6 +55,29 @@ export const adminApi = {
     return response.data;
   },
 
+  getVideoLessons: async (params: {
+    approvalStatus?: string;
+    courseId?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const response = await axiosClient.get('/admin/lessons', { params });
+    return response.data;
+  },
+
+  reviewLesson: async (
+    lessonId: string,
+    status: 'approved' | 'rejected',
+    rejectionReason?: string
+  ) => {
+    const response = await axiosClient.patch(`/admin/lessons/${lessonId}/review`, {
+      status,
+      ...(rejectionReason ? { rejection_reason: rejectionReason } : {})
+    });
+    return response.data;
+  },
+
   // 5. Payment & Payouts management
   getTransactions: async (params: { page?: number; limit?: number }) => {
     const response = await axiosClient.get('/admin/transactions', { params });

@@ -161,9 +161,16 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       <div className="course-db-grid">
         {pagination.items.map(course => {
           const isVideo = isVideoCourseType(course.type);
-          const lessonsCount = (course.lessons && course.lessons.length > 0) 
-            ? course.lessons.length 
+          const lessonsArr = Array.isArray(course.lessons) ? course.lessons : [];
+          const lessonsCount = lessonsArr.length > 0
+            ? lessonsArr.length
             : (course.documents?.length || 0);
+          const pendingLessonsCount = lessonsArr.filter(
+            (l: any) => l.approval_status === 'pending'
+          ).length;
+          const rejectedLessonsCount = lessonsArr.filter(
+            (l: any) => l.approval_status === 'rejected'
+          ).length;
 
           return (
             <div className="course-db-card" key={course.course_id}>
@@ -195,6 +202,20 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 </div>
                 <h3 className="course-db-title" title={course.title}>{course.title}</h3>
                 <div className="course-db-price">{Number(course.price) === 0 ? 'Miễn phí' : formatVND(Number(course.price))}</div>
+                {isVideo && (pendingLessonsCount > 0 || rejectedLessonsCount > 0) && (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px', marginBottom: '4px' }}>
+                    {pendingLessonsCount > 0 && (
+                      <span style={{ fontSize: '11px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: '999px', padding: '1px 8px', fontWeight: 600 }}>
+                        ⏳ {pendingLessonsCount} video chờ duyệt
+                      </span>
+                    )}
+                    {rejectedLessonsCount > 0 && (
+                      <span style={{ fontSize: '11px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '999px', padding: '1px 8px', fontWeight: 600 }}>
+                        ✕ {rejectedLessonsCount} video bị từ chối
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div className="course-db-meta" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                   <div>

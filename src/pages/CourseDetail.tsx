@@ -726,8 +726,11 @@ const CourseDetail: React.FC = () => {
                     </h4>
                     {isStudentProgressEligible && course.curriculum && course.curriculum.length > 0 && (
                       (() => {
-                        const totalLessons = course.curriculum.length;
-                        const doneCount = course.curriculum.filter((item: any) =>
+                        const approvedCurriculum = course.curriculum.filter(
+                          (item: any) => !item.approval_status || item.approval_status === 'approved'
+                        );
+                        const totalLessons = approvedCurriculum.length;
+                        const doneCount = approvedCurriculum.filter((item: any) =>
                           completedLessonIds.includes(String(item.id || ''))
                         ).length;
                         const percent = totalLessons > 0 ? Math.round((doneCount / totalLessons) * 100) : 0;
@@ -772,6 +775,9 @@ const CourseDetail: React.FC = () => {
                     {course.curriculum && course.curriculum.length > 0 ? (
                       course.curriculum.map((item: any, i: number) => {
                         const embedUrl = getEmbedUrl(item.url);
+                        const approvalStatus = item.approval_status || 'approved';
+                        const isLessonApproved = approvalStatus === 'approved';
+                        const canViewThisLesson = isAuthor || isAdmin || isLessonApproved;
                         const hasReadySummary = hasLessonReadyAiSummary(item);
                         const isExpandedSummary = Boolean(expandedSummaryLessonIds[item.id]);
                         const isLessonCompleted = completedLessonIds.includes(String(item.id || ''));
@@ -855,7 +861,25 @@ const CourseDetail: React.FC = () => {
                               </div>
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                {isStudentProgressEligible && (
+                                {!isLessonApproved && (
+                                  <span
+                                    style={{
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      padding: '5px 10px',
+                                      borderRadius: '6px',
+                                      background: approvalStatus === 'rejected' ? '#fef2f2' : '#fffbeb',
+                                      color: approvalStatus === 'rejected' ? '#b91c1c' : '#b45309',
+                                      border: approvalStatus === 'rejected' ? '1px solid #fecaca' : '1px solid #fde68a'
+                                    }}
+                                  >
+                                    {approvalStatus === 'rejected'
+                                      ? '⚠️ Video đang chờ gia sư cập nhật'
+                                      : '⏳ Video đang chờ Admin duyệt'}
+                                  </span>
+                                )}
+
+                                {isStudentProgressEligible && isLessonApproved && (
                                   <button
                                     type="button"
                                     disabled={isTogglingProgress}
@@ -879,7 +903,7 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
-                                {hasLessonAccess && (hasReadySummary || item.summary_status === 'processing') && (
+                                {hasLessonAccess && canViewThisLesson && (hasReadySummary || item.summary_status === 'processing') && (
                                   <button
                                     type="button"
                                     onClick={() => handleToggleLessonSummary(item)}
@@ -901,7 +925,7 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
-                                {hasLessonAccess && hasReadySummary && (
+                                {hasLessonAccess && canViewThisLesson && hasReadySummary && (
                                   <button
                                     type="button"
                                     onClick={() => handleNavigateToLessonQuiz(item)}
@@ -923,7 +947,7 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
-                                {item.url && item.url !== '#' && (
+                                {canViewThisLesson && item.url && item.url !== '#' ? (
                                   embedUrl ? (
                                     <button
                                       onClick={() => handleOpenLessonModal(item)}
@@ -970,11 +994,33 @@ const CourseDetail: React.FC = () => {
                                       {item.type === 'pdf' ? 'Tải PDF' : 'Mở liên kết'} <ExternalLink size={14} />
                                     </a>
                                   )
-                                )}
+                                ) : canViewThisLesson && !hasLessonAccess ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toast.error('Bạn cần phải đăng ký mua khóa học và thanh toán thành công mới có quyền xem video bài giảng này!')
+                                    }
+                                    style={{
+                                      border: '1px solid #cbd5e1',
+                                      background: '#f8fafc',
+                                      color: '#475569',
+                                      fontSize: '13px',
+                                      fontWeight: 600,
+                                      padding: '6px 12px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px'
+                                    }}
+                                  >
+                                    🔒 Mua khóa học để xem
+                                  </button>
+                                ) : null}
                               </div>
                             </div>
 
-                            {hasLessonAccess && isExpandedSummary && (
+                            {hasLessonAccess && canViewThisLesson && isExpandedSummary && (
                               <LessonAiSummaryCard
                                 lessonTitle={item.title}
                                 summaryDetail={lessonSummariesById[item.id] || null}

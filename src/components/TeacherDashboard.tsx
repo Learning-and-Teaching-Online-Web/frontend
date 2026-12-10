@@ -549,7 +549,12 @@ const TeacherDashboard: React.FC = () => {
                   </div>
 
                   <div
-                    onClick={() => { if (!editingCourse) setNewCourseType('video'); }}
+                    onClick={() => {
+                      if (!editingCourse) {
+                        setNewCourseType('video');
+                        setNewCourseStatus('draft');
+                      }
+                    }}
                     style={{
                       border: newCourseType === 'video' ? '2px solid #d97706' : '1px solid #cbd5e1',
                       background: newCourseType === 'video' ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.05), rgba(217, 119, 6, 0.1))' : '#fff',
@@ -857,13 +862,33 @@ const TeacherDashboard: React.FC = () => {
               </div>
 
               {/* Status choice */}
-              <div className="form-group-db">
-                <label>Trạng thái xuất bản khóa học</label>
-                <select value={newCourseStatus} onChange={(e) => setNewCourseStatus(e.target.value as any)}>
-                  <option value="published">🟢 Đang tuyển sinh (Hiển thị ngay cho học viên)</option>
-                  <option value="draft">⚪ Bản nháp (Lưu tạm, chưa cho học viên thấy)</option>
-                </select>
-              </div>
+              {(() => {
+                const approvedVideoLessonsCount = Array.isArray(editingCourse?.lessons)
+                  ? editingCourse.lessons.filter((l: any) => l.approval_status === 'approved').length
+                  : 0;
+                const blockVideoPublish =
+                  newCourseType === 'video' && (!editingCourse || approvedVideoLessonsCount === 0);
+
+                return (
+                  <div className="form-group-db">
+                    <label>Trạng thái xuất bản khóa học</label>
+                    <select
+                      value={blockVideoPublish ? 'draft' : newCourseStatus}
+                      onChange={(e) => setNewCourseStatus(e.target.value as any)}
+                    >
+                      <option value="published" disabled={blockVideoPublish}>
+                        🟢 Đang tuyển sinh (Hiển thị ngay cho học viên)
+                      </option>
+                      <option value="draft">⚪ Bản nháp (Lưu tạm, chưa cho học viên thấy)</option>
+                    </select>
+                    {blockVideoPublish && (
+                      <div style={{ fontSize: '12px', color: '#b45309', marginTop: '6px', lineHeight: 1.4 }}>
+                        Khóa học Video cần có ít nhất 1 bài giảng được Admin duyệt mới có thể chuyển sang Đang tuyển sinh.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="modal-actions">
                 <button type="button" className="btn-secondary-db" onClick={() => setIsCourseModalOpen(false)}>Hủy</button>
