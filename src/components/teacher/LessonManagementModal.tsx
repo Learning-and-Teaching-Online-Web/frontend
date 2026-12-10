@@ -15,7 +15,11 @@ import {
   Loader2,
   FileText
 } from 'lucide-react';
-import type { CourseLessonItem, LessonSummaryStatus } from '../../types/lessonSummary.types';
+import type {
+  CourseLessonItem,
+  LessonApprovalStatus,
+  LessonSummaryStatus
+} from '../../types/lessonSummary.types';
 import { isVideoCourseType } from '../../utils/courseType';
 
 export interface LessonCourseSummaryTarget {
@@ -30,6 +34,47 @@ export interface LessonSummaryBadgeInfo {
   bg: string;
   color: string;
   border: string;
+}
+
+export interface LessonApprovalBadgeInfo {
+  status: LessonApprovalStatus;
+  label: string;
+  bg: string;
+  color: string;
+  border: string;
+}
+
+export function getLessonApprovalBadgeInfo(
+  lesson: Pick<CourseLessonItem, 'approval_status'>
+): LessonApprovalBadgeInfo {
+  const status: LessonApprovalStatus = lesson.approval_status || 'pending';
+
+  switch (status) {
+    case 'approved':
+      return {
+        status: 'approved',
+        label: '✓ Đã duyệt',
+        bg: '#ecfdf5',
+        color: '#047857',
+        border: '#a7f3d0'
+      };
+    case 'rejected':
+      return {
+        status: 'rejected',
+        label: '✕ Bị từ chối',
+        bg: '#fef2f2',
+        color: '#b91c1c',
+        border: '#fecaca'
+      };
+    default:
+      return {
+        status: 'pending',
+        label: '⏳ Chờ Admin duyệt',
+        bg: '#fffbeb',
+        color: '#b45309',
+        border: '#fde68a'
+      };
+  }
 }
 
 /**
@@ -211,6 +256,11 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
             value={newLessonUrl}
             onChange={(e) => setNewLessonUrl(e.target.value)}
           />
+          {isEditMode && editingLesson && (
+            <div style={{ fontSize: '12px', color: '#6d28d9', marginTop: '5px' }}>
+              Lưu ý: Nếu thay đổi đường dẫn video khác (hoặc sửa bài bị từ chối), bài giảng sẽ chuyển về trạng thái <strong>Chờ Admin duyệt lại</strong> trước khi học viên có thể xem.
+            </div>
+          )}
         </div>
 
         <div className="form-group-db">
@@ -344,6 +394,19 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxHeight: '76vh', overflowY: 'auto', paddingRight: '4px' }}>
+          {isVideoCourseType(selectedCourse.type) && (
+            <div style={{
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
+              borderRadius: '10px',
+              padding: '10px 14px',
+              fontSize: '12.5px',
+              color: '#92400e',
+              lineHeight: 1.5
+            }}>
+              <strong>Kiểm duyệt nội dung:</strong> Mọi video bài giảng mới đăng hoặc thay đổi đường dẫn video đều cần <strong>Admin phê duyệt</strong> trước khi học viên mua khóa có thể xem. Khóa học Video cần có ít nhất 1 bài giảng được duyệt để mở bán công khai.
+            </div>
+          )}
           {/* SECTION 1: FORM ADD LESSON (edit form renders inline under the active lesson card) */}
           {editingLesson ? (
             <div style={{
@@ -395,6 +458,7 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                   const isBeingEdited = Boolean(editingLesson && editingLesson.lesson_id === id);
                   const isSummaryOpen = Boolean(activeSummaryLesson && activeSummaryLesson.lesson_id === id);
                   const badge = getLessonSummaryBadgeInfo(les);
+                  const approvalBadge = getLessonApprovalBadgeInfo(les);
                   const isRegenerating = regeneratingLessonId === id || badge.status === 'processing';
 
                   return (
@@ -437,6 +501,20 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                                   Đang sửa
                                 </span>
                               )}
+                              <span
+                                className={`lesson-approval-badge ${approvalBadge.status}`}
+                                style={{
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  background: approvalBadge.bg,
+                                  color: approvalBadge.color,
+                                  border: `1px solid ${approvalBadge.border}`,
+                                  padding: '2px 8px',
+                                  borderRadius: '999px'
+                                }}
+                              >
+                                {approvalBadge.label}
+                              </span>
                               <span
                                 className={`lesson-summary-badge ${badge.status}`}
                                 style={{
@@ -543,6 +621,23 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                           </button>
                         </div>
                       </div>
+
+                      {approvalBadge.status === 'rejected' && les.rejection_reason && (
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: '12px',
+                          color: '#991b1b',
+                          background: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          padding: '7px 10px',
+                          borderRadius: '6px'
+                        }}>
+                          <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                          <span><strong>Lý do Admin từ chối:</strong> {les.rejection_reason}</span>
+                        </div>
+                      )}
 
                       {badge.status === 'failed' && les.summary_error && (
                         <div style={{

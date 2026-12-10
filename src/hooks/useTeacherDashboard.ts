@@ -437,6 +437,14 @@ export const useTeacherDashboard = () => {
     }
 
     try {
+      const approvedVideoLessonsCount = Array.isArray(editingCourse?.lessons)
+        ? editingCourse.lessons.filter((l: any) => l.approval_status === 'approved').length
+        : 0;
+      const isVideoPublishBlocked =
+        newCourseType === 'video' && (!editingCourse || approvedVideoLessonsCount === 0);
+      const effectiveCourseStatus =
+        isVideoPublishBlocked && newCourseStatus === 'published' ? 'draft' : newCourseStatus;
+
       const payload: any = {
         title: newCourseTitle.trim(),
         subject: newCourseSubject,
@@ -448,7 +456,7 @@ export const useTeacherDashboard = () => {
         total_sessions: Number(newCourseSessions),
         max_students: Number(newCourseMaxStudents) || 1,
         thumbnail_url: newCourseThumbnail.trim() || undefined,
-        status: newCourseStatus
+        status: effectiveCourseStatus
       };
 
       if (newCourseType === 'online') {
@@ -1010,7 +1018,7 @@ export const useTeacherDashboard = () => {
     setRegeneratingLessonId(lesson.lesson_id);
     try {
       const res = await courseApi.summarizeLesson(courseId, lesson.lesson_id, {
-        video_url: lesson.video_url,
+        video_url: lesson.video_url || undefined,
         file: customFile ?? null
       });
       if (res.success) {
@@ -1128,14 +1136,25 @@ export const useTeacherDashboard = () => {
         });
 
       if (res && res.success) {
+        const videoChangedOnEdit = Boolean(
+          editingLesson &&
+          (newLessonUrl.trim() !== (editingLesson.video_url || '') ||
+            Boolean(newLessonTempFile) ||
+            editingLesson.approval_status === 'rejected')
+        );
+        const approvalNotice =
+          !editingLesson || videoChangedOnEdit
+            ? ' Video sẽ ở trạng thái Chờ Admin duyệt trước khi học viên xem.'
+            : '';
+
         toast.success(
-          newLessonAutoSummarize
+          (newLessonAutoSummarize
             ? editingLesson
               ? 'Cập nhật bài giảng thành công! AI đang tóm tắt lại nội dung...'
               : 'Đăng bài giảng thành công! AI đang tóm tắt nội dung ở nền...'
             : editingLesson
               ? 'Cập nhật bài giảng video thành công!'
-              : 'Đăng bài giảng video mới thành công!'
+              : 'Đăng bài giảng video mới thành công!') + approvalNotice
         );
         setEditingLesson(null);
         setNewLessonTitle('');

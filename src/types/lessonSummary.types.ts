@@ -1,4 +1,5 @@
 export type LessonSummaryStatus = 'none' | 'processing' | 'completed' | 'failed';
+export type LessonApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export interface LessonSummaryTimestamp {
   time: string;
@@ -18,8 +19,11 @@ export interface CourseLessonItem {
   course_id: string;
   title: string;
   description?: string | null;
-  video_url: string;
+  video_url: string | null;
   order_index?: number;
+  approval_status?: LessonApprovalStatus;
+  rejection_reason?: string | null;
+  reviewed_at?: string | null;
   summary_status?: LessonSummaryStatus;
   has_ai_summary?: boolean;
   summary_error?: string | null;
