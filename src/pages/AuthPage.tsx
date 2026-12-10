@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Mail, CheckCircle2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { authApi } from '../services/authApi';
+import { validateRegisterAgreement } from '../services/policyApi';
 import authStorage from '../utils/authStorage';
 import '../styles/AuthPage.css';
 
@@ -35,6 +36,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   const [registerRole, setRegisterRole] = useState<Role>('student');
   const [registerPassword, setRegisterPassword] = useState('');
   const [registerConfirmPassword, setRegisterConfirmPassword] = useState('');
+  const [agreedTerms, setAgreedTerms] = useState(false);
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showRegisterConfirmPassword, setShowRegisterConfirmPassword] = useState(false);
 
@@ -184,6 +186,12 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
       return;
     }
 
+    const agreementError = validateRegisterAgreement(agreedTerms);
+    if (agreementError) {
+      toast.error(agreementError);
+      return;
+    }
+
     setIsLoading(true);
     try {
       const response = await authApi.register({
@@ -193,7 +201,8 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
         phone: registerPhone,
         gender: registerGender,
         dateOfBirth: registerDateOfBirth,
-        role: registerRole
+        role: registerRole,
+        agreed_terms: true
       });
 
       if (response.success) {
@@ -595,6 +604,47 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
                       {showRegisterConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
+                </div>
+
+                <div className="form-group" style={{ marginBottom: '16px' }}>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '10px',
+                      fontSize: '13.5px',
+                      lineHeight: 1.5,
+                      color: '#374151',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={agreedTerms}
+                      onChange={(e) => setAgreedTerms(e.target.checked)}
+                      style={{ marginTop: '3px', width: '16px', height: '16px', cursor: 'pointer' }}
+                    />
+                    <span>
+                      Tôi đã đọc và đồng ý với{' '}
+                      <a
+                        href="/terms"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'underline' }}
+                      >
+                        Điều khoản sử dụng
+                      </a>{' '}
+                      và{' '}
+                      <a
+                        href="/privacy"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'underline' }}
+                      >
+                        Chính sách bảo mật
+                      </a>
+                    </span>
+                  </label>
                 </div>
 
                 <button type="submit" className="auth-submit-btn" disabled={isLoading}>
