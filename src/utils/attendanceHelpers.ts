@@ -119,3 +119,22 @@ export function getTeacherScheduleAttendanceActions(sessionStatus?: string): {
   };
 }
 
+/**
+ * Lọc danh sách học viên điểm danh theo Tên hoặc Mã Học Viên (không phân biệt hoa thường) [FE-STU-01].
+ */
+export function filterStudentsByAttendanceQuery(
+  students: StudentAttendanceDetailItem[],
+  keyword: string
+): StudentAttendanceDetailItem[] {
+  const normalized = keyword.trim().toLowerCase();
+  if (!normalized) {
+    return students;
+  }
+
+  return students.filter((student) => {
+    const nameMatch = (student.student_name || '').toLowerCase().includes(normalized);
+    const codeMatch = (student.student_code || '').toLowerCase().includes(normalized);
+    return nameMatch || codeMatch;
+  });
+}
+

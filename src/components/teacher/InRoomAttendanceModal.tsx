@@ -10,6 +10,7 @@ import {
   getAttendanceBadgeInfo,
   isStudentInRoomLive
 } from '../../utils/attendanceHelpers';
+import { StudentCodeBadge } from './StudentCodeBadge';
 
 export interface InRoomAttendanceModalProps {
   isOpen: boolean;
@@ -36,7 +37,8 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const students = overview?.students ?? [];
+  const effectiveOverview = overview ?? lastRollCallResult?.overview ?? null;
+  const students = effectiveOverview?.students ?? [];
   const inRoomCount = students.filter(isStudentInRoomLive).length;
   const absentCount = Math.max(0, students.length - inRoomCount);
   const canConfirmRollCall = !isLoading && !isSubmittingRollCall && students.length > 0;
@@ -101,8 +103,8 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
               <span>Điểm danh trong phòng học</span>
             </h3>
             <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
-              {overview
-                ? `${overview.course_title} • ${overview.session_title || `Buổi ${overview.session_number}`}`
+              {effectiveOverview
+                ? `${effectiveOverview.course_title} • ${effectiveOverview.session_title || `Buổi ${effectiveOverview.session_number}`}`
                 : 'Theo dõi học viên đang tham gia buổi học trực tiếp'}
             </p>
           </div>
@@ -230,6 +232,10 @@ export const InRoomAttendanceModal: React.FC<InRoomAttendanceModalProps> = ({
                         <span style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>
                           {student.student_name}
                         </span>
+                        <StudentCodeBadge
+                          studentCode={student.student_code}
+                          studentId={student.student_id}
+                        />
                         <span
                           data-testid={`in-room-presence-${student.student_id}`}
                           style={{
