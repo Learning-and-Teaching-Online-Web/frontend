@@ -74,6 +74,7 @@ export interface StudentAttendanceDetailItem {
   attendance_id: string | null;
   schedule_id: string;
   student_id: string;
+  student_code?: string | null;
   student_name: string;
   student_avatar: string | null;
   status: AttendanceStatus;

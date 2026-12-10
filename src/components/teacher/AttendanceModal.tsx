@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, UserCheck, X } from 'lucide-react';
 import type {
   AttendanceStatus,
@@ -6,11 +6,13 @@ import type {
   StudentAttendanceDetailItem
 } from '../../services/classroomApi';
 import {
+  filterStudentsByAttendanceQuery,
   formatAttendanceClock,
   formatStudyDuration,
   getAttendanceBadgeInfo,
   type AttendanceBadgeInfo
 } from '../../utils/attendanceHelpers';
+import { StudentCodeBadge } from './StudentCodeBadge';
 
 export {
   formatAttendanceClock,
@@ -82,14 +84,23 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
 }) => {
   const [drafts, setDrafts] = useState<Record<string, DraftRowState>>({});
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
   useEffect(() => {
     setDrafts({});
+    setSearchQuery('');
   }, [overview?.schedule_id, mode]);
 
-  if (!isOpen) return null;
+  const students: StudentAttendanceDetailItem[] = useMemo(
+    () => overview?.students ?? [],
+    [overview?.students]
+  );
+  const filteredStudents = useMemo(
+    () => filterStudentsByAttendanceQuery(students, searchQuery),
+    [students, searchQuery]
+  );
 
-  const students: StudentAttendanceDetailItem[] = overview?.students ?? [];
+  if (!isOpen) return null;
 
   const getDraft = (student: StudentAttendanceDetailItem): DraftRowState => {
     return (
@@ -247,9 +258,105 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
             >
               Chưa có học viên nào đăng ký hợp lệ cho buổi học này.
             </div>
-          ) : mode === 'logs' ? (
+          ) : (
+            <div>
+              {/* Tìm kiếm nhanh theo Tên hoặc Mã HV */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  marginBottom: '14px'
+                }}
+              >
+                <div
+                  style={{
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    flex: '1 1 280px',
+                    maxWidth: '420px'
+                  }}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#64748b"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ position: 'absolute', left: '12px', pointerEvents: 'none' }}
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    data-testid="attendance-search-input"
+                    placeholder="Tìm nhanh theo Tên hoặc Mã HV (VD: HV123456)..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 32px 8px 34px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '13px',
+                      color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                      outline: 'none'
+                    }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#64748b',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        padding: '2px'
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>
+                  {`Hiển thị ${filteredStudents.length}/${students.length} học viên`}
+                </span>
+              </div>
+
+              {filteredStudents.length === 0 ? (
+                <div
+                  data-testid="attendance-search-empty"
+                  style={{
+                    textAlign: 'center',
+                    padding: '32px 16px',
+                    color: '#64748b',
+                    fontSize: '13px',
+                    backgroundColor: '#f8fafc',
+                    borderRadius: '12px',
+                    border: '1px dashed #cbd5e1'
+                  }}
+                >
+                  {`Không tìm thấy học viên nào khớp với "${searchQuery.trim()}".`}
+                </div>
+              ) : mode === 'logs' ? (
             <div data-testid="attendance-logs-view" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {students.map((student) => (
+              {filteredStudents.map((student) => (
                 <div
                   key={student.student_id}
                   data-testid={`attendance-log-card-${student.student_id}`}
@@ -274,6 +381,10 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                       <strong style={{ fontSize: '14px', color: '#0f172a' }}>
                         {student.student_name}
                       </strong>
+                      <StudentCodeBadge
+                        studentCode={student.student_code}
+                        studentId={student.student_id}
+                      />
                       {student.is_manual_override && (
                         <span
                           style={{
@@ -370,7 +481,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {students.map((student) => {
+                  {filteredStudents.map((student) => {
                     const draft = getDraft(student);
                     const isSaving = savingStudentId === student.student_id;
 
@@ -381,7 +492,13 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                         style={{ borderBottom: '1px solid #f1f5f9' }}
                       >
                         <td style={{ padding: '12px', fontWeight: 600, color: '#0f172a' }}>
-                          <div>{student.student_name}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span>{student.student_name}</span>
+                            <StudentCodeBadge
+                              studentCode={student.student_code}
+                              studentId={student.student_id}
+                            />
+                          </div>
                           {student.is_manual_override && (
                             <span
                               style={{
@@ -498,6 +615,8 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+              )}
             </div>
           )}
         </div>
