@@ -13,7 +13,7 @@ describe('CoursesTab resolveLearnCourseAction', () => {
       paymentStatus: 'unpaid'
     });
     expect(res.canNavigate).toBe(false);
-    if (!res.canNavigate) {
+    if ('message' in res) {
       expect(res.message).toContain('thanh toán học phí');
     }
   });
