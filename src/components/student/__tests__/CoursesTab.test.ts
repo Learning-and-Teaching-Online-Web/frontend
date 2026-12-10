@@ -13,16 +13,17 @@ describe('CoursesTab resolveLearnCourseAction', () => {
       paymentStatus: 'unpaid'
     });
     expect(res.canNavigate).toBe(false);
-    if (!res.canNavigate) {
+    if ('message' in res) {
       expect(res.message).toContain('thanh toán học phí');
     }
   });
 
-  it('cho phép chuyển sang trang chi tiết khóa học cho cả khóa Online và Video đã thanh toán', () => {
+  it('mở thẳng tab chương trình học với khóa Video và giữ mặc định với khóa Online đã thanh toán', () => {
     expect(
       resolveLearnCourseAction({
         course_id: 'course-online-1',
         title: 'Python cơ bản',
+        type: 'online',
         paymentStatus: 'paid'
       })
     ).toEqual({
@@ -34,11 +35,24 @@ describe('CoursesTab resolveLearnCourseAction', () => {
       resolveLearnCourseAction({
         course_id: 'course-video-1',
         title: 'Khóa học lập trình React video',
+        type: 'video',
         paymentStatus: 'paid'
       })
     ).toEqual({
       canNavigate: true,
-      path: '/courses/course-video-1'
+      path: '/courses/course-video-1?tab=curriculum'
+    });
+
+    expect(
+      resolveLearnCourseAction({
+        course_id: 'course-legacy-video',
+        title: 'Khóa học legacy',
+        type: 'offline',
+        paymentStatus: 'paid'
+      })
+    ).toEqual({
+      canNavigate: true,
+      path: '/courses/course-legacy-video?tab=curriculum'
     });
   });
 

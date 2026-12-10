@@ -252,7 +252,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                         className="btn-learn"
                         onClick={() => {
                           const action = resolveLearnCourseAction(course);
-                          if (!action.canNavigate) {
+                          if ('message' in action) {
                             toast.error(action.message);
                             return;
                           }

@@ -1,10 +1,30 @@
 import axiosClient from './axiosClient';
+import type { AttendanceStatus } from './classroomApi';
 import type {
   CourseLessonItem,
   LessonSummaryApiResponse,
   LessonSummaryDetailData,
   UpdateLessonSummaryRequest
 } from '../types/lessonSummary.types';
+
+export interface StudentCourseScheduleAttendanceItem {
+  schedule_id: string;
+  status: AttendanceStatus;
+  first_joined_at: string | null;
+  last_left_at: string | null;
+  total_duration_seconds: number;
+  is_manual_override: boolean;
+  note: string | null;
+}
+
+export interface StudentCourseAttendanceResponse {
+  success: boolean;
+  data?: {
+    course_id: string;
+    attendances: Record<string, StudentCourseScheduleAttendanceItem>;
+  };
+  error?: string;
+}
 
 export interface LessonUpsertPayload {
   title?: string;
@@ -237,6 +257,13 @@ export const courseApi = {
     const response = await axiosClient.post(`/courses/${courseId}/lessons/${lessonId}/progress`, {
       is_completed: isCompleted
     });
+    return response.data;
+  },
+
+  getMyAttendance: async (courseId: string): Promise<StudentCourseAttendanceResponse> => {
+    const response = await axiosClient.get<StudentCourseAttendanceResponse>(
+      `/courses/${courseId}/my-attendance`
+    );
     return response.data;
   }
 };

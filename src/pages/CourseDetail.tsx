@@ -1,8 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Clock, Users, BookOpen, HelpCircle, Star, Award, LogIn, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Clock, Users, BookOpen, HelpCircle, Star, Award, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target, MessageSquare, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
+import {
+  courseApi,
+  mapBackendCourseToFrontend,
+  type StudentCourseScheduleAttendanceItem
+} from '../services/courseApi';
 import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
@@ -14,12 +18,23 @@ import {
 } from '../components/student/LessonAiSummaryCard';
 import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
 import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
+import {
+  getCompletedSessionAttendanceBadge,
+  getCourseDetailPermissions,
+  getCourseScheduleStatusBadge,
+  resolveCourseDetailTab,
+  splitCourseComments,
+  type CourseDetailTab
+} from '../utils/courseDetailHelpers';
 import '../styles/CourseDetail.css';
 
 const CourseDetail: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'overview' | 'curriculum' | 'instructor' | 'faqs' | 'reviews'>('overview');
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<CourseDetailTab>(() => resolveCourseDetailTab(tabParam));
+  const autoScrolledTabKeyRef = useRef<string | null>(null);
   const [course, setCourse] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
@@ -31,6 +46,9 @@ const CourseDetail: React.FC = () => {
   const [expandedSummaryLessonIds, setExpandedSummaryLessonIds] = useState<Record<string, boolean>>({});
   const [completedLessonIds, setCompletedLessonIds] = useState<string[]>([]);
   const [updatingProgressLessonId, setUpdatingProgressLessonId] = useState<string | null>(null);
+  const [myAttendances, setMyAttendances] = useState<
+    Record<string, StudentCourseScheduleAttendanceItem>
+  >({});
 
   const getEmbedUrl = (url: string) => {
     if (!url) return null;
@@ -49,20 +67,20 @@ const CourseDetail: React.FC = () => {
   const isAuthenticated = authStorage.isAuthenticated();
   const userName = authStorage.getUserName() || '';
 
-  // Course Comments states
+  // Comments & Reviews states
   const [commentsList, setCommentsList] = useState<any[]>([]);
   const [isLoadingComments, setIsLoadingComments] = useState<boolean>(false);
+  const [qaText, setQaText] = useState('');
+  const [isSubmittingQa, setIsSubmittingQa] = useState(false);
+  const [qaErrorMsg, setQaErrorMsg] = useState<string | null>(null);
+  const [qaSuccessMsg, setQaSuccessMsg] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
   const [selectedRating, setSelectedRating] = useState<number>(5);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Enrollment check states
-  const [enrollmentStatus, setEnrollmentStatus] = useState<{
-    canComment: boolean;
-    reason: string;
-  } | null>(null);
+  // Enrollment check state
   const [isCheckingEnrollment, setIsCheckingEnrollment] = useState<boolean>(false);
 
   const userRole = authStorage.getUserRole();
@@ -78,6 +96,18 @@ const CourseDetail: React.FC = () => {
     isPaid,
     isAuthor,
     isAdmin
+  });
+  const { qaComments, reviewComments, averageRating } = splitCourseComments(
+    commentsList,
+    course?.rating || 0
+  );
+  const permissions = getCourseDetailPermissions({
+    isAuthenticated,
+    userRole,
+    isAuthor,
+    isFree: Boolean(course?.isFree),
+    courseType: course?.type,
+    myBooking
   });
 
   const handleToggleLessonProgress = async (lessonItem: any) => {
@@ -197,13 +227,12 @@ const CourseDetail: React.FC = () => {
     }
   };
 
-  // Check if current student can comment (has purchased the course and meets status requirements)
-  const checkEnrollmentStatus = async (courseType: string) => {
+  // Check current student enrollment status for course access & reviews
+  const checkEnrollmentStatus = async (_courseType: string) => {
     if (!isAuthenticated) return;
-    const userRole = authStorage.getUserRole();
-    if (userRole === 'admin' || userRole === 'tutor') {
-      // Admins & tutors can always comment (bypass check)
-      setEnrollmentStatus({ canComment: true, reason: '' });
+    const currentRole = authStorage.getUserRole();
+    if (currentRole !== 'student') {
+      setMyBooking(null);
       return;
     }
     try {
@@ -212,34 +241,6 @@ const CourseDetail: React.FC = () => {
       if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
         const booking = bookingsRes.data.find((b: any) => b.course?.course_id === courseId);
         setMyBooking(booking || null);
-        if (!booking) {
-          setEnrollmentStatus({
-            canComment: false,
-            reason: 'Bạn chưa mua khóa học này nên chưa thể gửi bình luận & đánh giá.'
-          });
-          return;
-        }
-        const isPaid = booking.payment_status === 'paid' || booking.status === 'confirmed' || booking.status === 'completed';
-        if (!isVideoCourseType(courseType)) {
-          if (booking.status === 'completed') {
-            setEnrollmentStatus({ canComment: true, reason: '' });
-          } else {
-            setEnrollmentStatus({
-              canComment: false,
-              reason: 'Khóa học Online cần kết thúc toàn bộ (trạng thái Hoàn thành) mới có thể bình luận & đánh giá.'
-            });
-          }
-        } else {
-          // video (hoặc offline legacy)
-          if (isPaid) {
-            setEnrollmentStatus({ canComment: true, reason: '' });
-          } else {
-            setEnrollmentStatus({
-              canComment: false,
-              reason: 'Bạn cần mua/thanh toán khóa học Video thành công mới có thể bình luận & đánh giá.'
-            });
-          }
-        }
       }
     } catch (err) {
       console.error('Error checking enrollment:', err);
@@ -304,6 +305,46 @@ const CourseDetail: React.FC = () => {
       fetchCourseComments(courseId);
     }
   }, [courseId, isAuthenticated]);
+
+  useEffect(() => {
+    setActiveTab(resolveCourseDetailTab(tabParam));
+  }, [courseId, tabParam]);
+
+  useEffect(() => {
+    if (tabParam !== 'curriculum' || isLoading || !course) return;
+    const scrollKey = `${courseId || ''}:${tabParam}`;
+    if (autoScrolledTabKeyRef.current === scrollKey) return;
+    autoScrolledTabKeyRef.current = scrollKey;
+
+    requestAnimationFrame(() => {
+      document.getElementById('course-detail-tabs')?.scrollIntoView({ behavior: 'smooth' });
+    });
+  }, [courseId, tabParam, isLoading, course]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!courseId || course?.type !== 'online' || permissions.sidebarMode !== 'student_enrolled') {
+      setMyAttendances({});
+      return;
+    }
+
+    const fetchMyAttendance = async () => {
+      try {
+        const res = await courseApi.getMyAttendance(courseId);
+        if (isMounted && res?.success && res.data?.attendances) {
+          setMyAttendances(res.data.attendances);
+        }
+      } catch (err) {
+        console.error('Error fetching course student attendance:', err);
+      }
+    };
+
+    void fetchMyAttendance();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId, course?.type, permissions.sidebarMode]);
 
   const handleToggleFavoriteTutor = async () => {
     if (!isAuthenticated) {
@@ -417,18 +458,51 @@ const CourseDetail: React.FC = () => {
     }
   };
 
-  const handleCommentSubmit = async (e: React.FormEvent) => {
+  const handleQaCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setQaErrorMsg(null);
+    setQaSuccessMsg(null);
+
+    if (!permissions.canPostQuestion) {
+      setQaErrorMsg('Chỉ tài khoản Học viên mới có thể để lại bình luận.');
+      return;
+    }
+
+    if (!qaText.trim()) {
+      setQaErrorMsg('Vui lòng nhập nội dung bình luận hoặc câu hỏi.');
+      return;
+    }
+
+    try {
+      setIsSubmittingQa(true);
+      const res = await courseApi.createComment(courseId!, qaText.trim());
+      if (res && res.success) {
+        setQaSuccessMsg('Đã gửi bình luận của bạn!');
+        setQaText('');
+        fetchCourseComments(courseId!);
+      } else {
+        setQaErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+      }
+    } catch (err: any) {
+      console.error('Error submitting course Q&A comment:', err);
+      setQaErrorMsg(err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+    } finally {
+      setIsSubmittingQa(false);
+    }
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (!isAuthenticated) {
-      setErrorMsg('Bạn cần đăng nhập để bình luận khóa học.');
+    if (!permissions.canSubmitReview) {
+      setErrorMsg(permissions.reviewBlockedReason || 'Bạn chưa đủ điều kiện gửi đánh giá.');
       return;
     }
 
     if (!commentText.trim()) {
-      setErrorMsg('Vui lòng nhập nội dung bình luận.');
+      setErrorMsg('Vui lòng nhập nội dung đánh giá.');
       return;
     }
 
@@ -436,15 +510,15 @@ const CourseDetail: React.FC = () => {
       setIsSubmitting(true);
       const res = await courseApi.createComment(courseId!, commentText.trim(), selectedRating);
       if (res && res.success) {
-        setSuccessMsg('Đăng bình luận thành công!');
+        setSuccessMsg('Đăng đánh giá thành công!');
         setCommentText('');
         fetchCourseComments(courseId!);
       } else {
-        setErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+        setErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi đánh giá.');
       }
     } catch (err: any) {
-      console.error('Error submitting course comment:', err);
-      const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.';
+      console.error('Error submitting course review:', err);
+      const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi đánh giá.';
       setErrorMsg(msg);
     } finally {
       setIsSubmitting(false);
@@ -566,60 +640,105 @@ const CourseDetail: React.FC = () => {
                 <span>{course.quizzesCount} Bài kiểm tra</span>
               </div>
             </div>
-          </div>
 
-          <div></div>
-        </div>
-
-        {/* 3. Floating Sidebar Card */}
-        <div className="container" style={{ position: 'relative', height: '0', overflow: 'visible' }}>
-          <div className="detail-sidebar-card">
-            <div className="detail-sidebar-img-wrapper">
-              <img src={course.thumbnail} alt={course.title} className="detail-sidebar-img" />
-            </div>
-
-            <div className="detail-sidebar-body">
-              <div className="detail-price-row">
-                {course.isFree ? (
-                  <span className="detail-price-main" style={{ color: '#10b981' }}>Miễn phí</span>
-                ) : (
-                  <span className="detail-price-main">{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)}</span>
-                )}
-                {course.oldPrice && (
-                  <span className="detail-price-original">{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.oldPrice)}</span>
-                )}
+            {/* Hero Price + Role-Aware CTA Bar */}
+            <div className="detail-hero-cta-row">
+              <div className="detail-hero-price-pill">
+                <span className="detail-hero-price-label">Học phí trọn khóa</span>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                  {course.isFree ? (
+                    <span className="detail-hero-price-value" style={{ color: '#34d399' }}>Miễn phí</span>
+                  ) : (
+                    <span className="detail-hero-price-value">
+                      {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)}
+                    </span>
+                  )}
+                  {course.oldPrice && (
+                    <span style={{ fontSize: '14px', color: '#94a3b8', textDecoration: 'line-through' }}>
+                      {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.oldPrice)}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <button
-                className="start-now-btn"
-                onClick={handleStartNow}
-                disabled={myBooking && myBooking.payment_status === 'paid'}
-                style={
-                  course.isFree
-                    ? { background: 'linear-gradient(135deg, #10b981, #059669)' }
-                    : (myBooking && myBooking.payment_status === 'paid'
-                      ? { background: '#cbd5e1', color: '#64748b', cursor: 'default', boxShadow: 'none' }
-                      : {}
-                    )
-                }
-              >
-                {course.isFree
-                  ? '🎓 Đăng ký trọn gói ngay'
-                  : (myBooking
-                    ? (myBooking.payment_status === 'paid'
-                      ? 'Đã đăng ký & Thanh toán ✓'
-                      : `💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`
-                    )
-                    : '💳 Đăng ký khóa học ngay'
-                  )
-                }
-              </button>
-              {course.isFree && (
-                <p style={{ textAlign: 'center', fontSize: '13px', color: '#10b981', marginTop: '8px', fontWeight: 500 }}>
-                  ✓ Đăng ký trọn gói toàn bộ bài học & lịch trình
-                </p>
+              {permissions.sidebarMode === 'owner_tutor' ? (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)', boxShadow: '0 6px 14px -3px rgba(79, 70, 229, 0.4)' }}
+                  onClick={() => navigate('/teacher/dashboard')}
+                >
+                  Quản lý khóa học của bạn
+                </button>
+              ) : permissions.sidebarMode === 'viewer_tutor' ? (
+                <div className="detail-hero-role-note">
+                  <ShieldCheck size={16} style={{ color: '#818cf8', flexShrink: 0 }} />
+                  <span>Đang xem bằng tài khoản <strong>Gia sư</strong> (chỉ Học viên mới đăng ký khóa học).</span>
+                </div>
+              ) : permissions.sidebarMode === 'admin' ? (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  style={{ background: 'linear-gradient(135deg, #475569, #334155)', boxShadow: 'none' }}
+                  onClick={() => navigate('/admin/courses')}
+                >
+                  <ShieldCheck size={16} /> Kiểm duyệt khóa học (Admin)
+                </button>
+              ) : permissions.sidebarMode === 'student_enrolled' ? (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  style={{ background: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 6px 14px -3px rgba(16, 185, 129, 0.4)' }}
+                  onClick={() => {
+                    setActiveTab('curriculum');
+                    document.getElementById('course-detail-tabs')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                >
+                  <PlayCircle size={18} /> Vào học ngay ✓
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  onClick={handleStartNow}
+                  style={
+                    course.isFree
+                      ? { background: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 6px 14px -3px rgba(16, 185, 129, 0.4)' }
+                      : undefined
+                  }
+                >
+                  {course.isFree
+                    ? '🎓 Đăng ký trọn gói miễn phí'
+                    : permissions.sidebarMode === 'student_pending_payment'
+                      ? `💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`
+                      : '💳 Đăng ký khóa học ngay'}
+                </button>
               )}
+            </div>
+          </div>
 
+          {/* Hero Right: Course Thumbnail Preview */}
+          <div className="detail-hero-right">
+            <div className="detail-hero-thumb-card">
+              <img src={course.thumbnail} alt={course.title} className="detail-hero-thumb-img" />
+              {permissions.sidebarMode === 'student_enrolled' && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '12px',
+                    right: '12px',
+                    background: 'rgba(16, 185, 129, 0.94)',
+                    color: '#ffffff',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    padding: '5px 12px',
+                    borderRadius: '999px',
+                    boxShadow: '0 4px 10px rgba(0, 0, 0, 0.25)'
+                  }}
+                >
+                  ✓ Đã sở hữu khóa học
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -631,7 +750,7 @@ const CourseDetail: React.FC = () => {
 
           <div className="detail-main-left">
             {/* Tabs Header */}
-            <div className="tabs-container">
+            <div id="course-detail-tabs" className="tabs-container">
               <button
                 className={`tab-button ${activeTab === 'overview' ? 'active' : ''}`}
                 onClick={() => setActiveTab('overview')}
@@ -654,13 +773,13 @@ const CourseDetail: React.FC = () => {
                 className={`tab-button ${activeTab === 'faqs' ? 'active' : ''}`}
                 onClick={() => setActiveTab('faqs')}
               >
-                Hỏi đáp
+                Hỏi đáp ({qaComments.length})
               </button>
               <button
                 className={`tab-button ${activeTab === 'reviews' ? 'active' : ''}`}
                 onClick={() => setActiveTab('reviews')}
               >
-                Đánh giá ({commentsList.length})
+                Đánh giá ({reviewComments.length})
               </button>
             </div>
 
@@ -678,7 +797,50 @@ const CourseDetail: React.FC = () => {
                       <strong>🔴 Lớp Online Live:</strong> Học viên tham gia tương tác trực tuyến trực tiếp với Gia sư theo thời gian biểu hẹn trước.
                     </div>
                   )}
-                  <p style={{ whiteSpace: 'pre-line', lineHeight: 1.6 }}>{course.description || 'Chưa có mô tả chi tiết cho khóa học này.'}</p>
+                  <p style={{ whiteSpace: 'pre-line', lineHeight: 1.7 }}>{course.description || 'Chưa có mô tả chi tiết cho khóa học này.'}</p>
+
+                  <div className="detail-overview-highlights">
+                    <div className="detail-overview-card">
+                      <BookOpen size={20} />
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Nội dung học tập</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {isVideoCourseType(course.type)
+                            ? `${course.lessonsCount} bài giảng video`
+                            : `${course.duration}`}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="detail-overview-card">
+                      <Award size={20} />
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Trình độ yêu cầu</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {course.level}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="detail-overview-card">
+                      <HelpCircle size={20} />
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Kiểm tra & Luyện tập</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {course.quizzesCount} bài kiểm tra
+                        </div>
+                      </div>
+                    </div>
+                    <div className="detail-overview-card">
+                      {isVideoCourseType(course.type) ? <Sparkles size={20} /> : <Users size={20} />}
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Hình thức hỗ trợ</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {isVideoCourseType(course.type)
+                            ? 'Tóm tắt AI & Quiz theo bài'
+                            : 'Tương tác Live & Điểm danh'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -702,16 +864,71 @@ const CourseDetail: React.FC = () => {
                       )}
                       {course.schedules && course.schedules.length > 0 ? (
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
-                          {course.schedules.map((sch: any, idx: number) => (
-                            <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
-                              <div style={{ fontWeight: 600, color: '#334155' }}>
-                                Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
+                          {course.schedules.map((sch: any, idx: number) => {
+                            const sessionBadge = getCourseScheduleStatusBadge(sch.status);
+                            const attendanceRecord = sch.schedule_id
+                              ? myAttendances[sch.schedule_id]
+                              : undefined;
+                            const attendanceBadge = getCompletedSessionAttendanceBadge({
+                              sessionStatus: sch.status,
+                              isStudentEnrolled: permissions.sidebarMode === 'student_enrolled',
+                              attendanceStatus: attendanceRecord?.status ?? null
+                            });
+
+                            return (
+                              <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '8px' }}>
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 600, color: '#334155' }}>
+                                      Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
+                                    </span>
+                                    <span
+                                      data-testid="schedule-session-status-badge"
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: sessionBadge.bg,
+                                        color: sessionBadge.color,
+                                        border: `1px solid ${sessionBadge.border}`,
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      {sessionBadge.label}
+                                    </span>
+                                  </div>
+                                  <div style={{ color: 'var(--primary)', marginTop: '4px', fontWeight: 500 }}>
+                                    {new Date(sch.start_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(sch.end_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                                  </div>
+                                </div>
+
+                                {attendanceBadge && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px dashed #e2e8f0' }}>
+                                    <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
+                                      Điểm danh:
+                                    </span>
+                                    <span
+                                      data-testid="schedule-attendance-badge"
+                                      className={attendanceBadge.className}
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: attendanceBadge.bg,
+                                        color: attendanceBadge.color,
+                                        border: `1px solid ${attendanceBadge.border}`,
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      {attendanceBadge.label}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
-                              <div style={{ color: 'var(--primary)', marginTop: '2px', fontWeight: 500 }}>
-                                {new Date(sch.start_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(sch.end_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       ) : (
                         <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>Gia sư sẽ bổ sung khung giờ học trực tuyến chi tiết trước ngày khai giảng.</p>
@@ -947,7 +1164,7 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
-                                {canViewThisLesson && item.url && item.url !== '#' ? (
+                                {permissions.canShowWatchVideoButton && canViewThisLesson && item.url && item.url !== '#' ? (
                                   embedUrl ? (
                                     <button
                                       onClick={() => handleOpenLessonModal(item)}
@@ -994,7 +1211,7 @@ const CourseDetail: React.FC = () => {
                                       {item.type === 'pdf' ? 'Tải PDF' : 'Mở liên kết'} <ExternalLink size={14} />
                                     </a>
                                   )
-                                ) : canViewThisLesson && !hasLessonAccess ? (
+                                ) : permissions.canShowWatchVideoButton && canViewThisLesson && !hasLessonAccess ? (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1099,14 +1316,107 @@ const CourseDetail: React.FC = () => {
               )}
 
               {activeTab === 'faqs' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                  <div>
-                    <h4 style={{ fontSize: '16px', marginBottom: '4px' }}>Khóa học này dành cho ai?</h4>
-                    <p style={{ color: 'var(--text-muted)' }}>Khóa học phù hợp với mọi đối tượng từ cơ bản đến nâng cao có mong muốn học tập.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', background: '#f8fafc', padding: '18px 20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                    <div>
+                      <h4 style={{ fontSize: '15.5px', marginBottom: '4px', color: '#0f172a' }}>Khóa học này dành cho ai?</h4>
+                      <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '14px' }}>Khóa học phù hợp với mọi học viên từ cơ bản đến nâng cao muốn nắm vững kiến thức bài bản.</p>
+                    </div>
+                    <div>
+                      <h4 style={{ fontSize: '15.5px', marginBottom: '4px', color: '#0f172a' }}>Học viên được hỗ trợ gì trong quá trình học?</h4>
+                      <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '14px' }}>Học viên có thể xem video/tham gia lớp Live theo lộ trình, luyện tập Quiz AI và đặt câu hỏi trao đổi ngay bên dưới.</p>
+                    </div>
                   </div>
+
+                  {/* Thảo luận & Bình luận hỏi đáp */}
                   <div>
-                    <h4 style={{ fontSize: '16px', marginBottom: '4px' }}>Tôi có nhận được chứng chỉ sau khóa học không?</h4>
-                    <p style={{ color: 'var(--text-muted)' }}>Có, sau khi hoàn thành toàn bộ bài kiểm tra và bài giảng, bạn sẽ nhận được chứng chỉ hoàn tất khóa học.</p>
+                    <h3 className="comments-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '18px', marginBottom: '16px' }}>
+                      <MessageSquare size={18} color="var(--primary)" /> Bình luận & Hỏi đáp ({qaComments.length})
+                    </h3>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '24px' }}>
+                      {isLoadingComments ? (
+                        <p style={{ color: 'var(--text-muted)' }}>Đang tải bình luận...</p>
+                      ) : qaComments.length === 0 ? (
+                        <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Chưa có bình luận hỏi đáp nào cho khóa học này.</p>
+                      ) : (
+                        qaComments.map((comm: any) => (
+                          <div key={comm.comment_id} style={{ padding: '14px 16px', background: 'var(--bg-light)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <img
+                                  src={comm.user?.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}
+                                  alt={comm.user?.full_name}
+                                  style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover' }}
+                                />
+                                <div>
+                                  <div style={{ fontWeight: 600, fontSize: '14.5px' }}>
+                                    {comm.user?.full_name || comm.user?.email?.split('@')[0] || 'Học viên'}
+                                  </div>
+                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                    {new Date(comm.created_at).toLocaleDateString('vi-VN')}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                            <p style={{ margin: '6px 0 0 0', fontSize: '14px', lineHeight: '1.55', color: 'var(--text-main)' }}>{comm.content}</p>
+                            {userRole === 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteComment(comm.comment_id)}
+                                style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Trash2 size={12} /> Xóa bình luận
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Chỉ hiển thị form Để lại bình luận nếu role là Học viên */}
+                    {permissions.canPostQuestion && (
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '20px' }}>
+                        <h4 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-dark)' }}>
+                          Để lại bình luận
+                        </h4>
+                        <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', marginBottom: '14px' }}>
+                          Bình luận với tài khoản Học viên: <strong style={{ color: 'var(--primary)' }}>{userName}</strong>
+                        </p>
+
+                        {qaErrorMsg && (
+                          <div style={{ padding: '12px', background: '#fef2f2', color: '#dc2626', borderRadius: 'var(--radius-sm)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                            <AlertCircle size={18} />
+                            <span>{qaErrorMsg}</span>
+                          </div>
+                        )}
+
+                        {qaSuccessMsg && (
+                          <div style={{ padding: '12px', background: '#ecfdf5', color: '#059669', borderRadius: 'var(--radius-sm)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                            <CheckCircle2 size={18} />
+                            <span>{qaSuccessMsg}</span>
+                          </div>
+                        )}
+
+                        <form className="comment-form" onSubmit={handleQaCommentSubmit}>
+                          <div className="form-group">
+                            <label className="form-label" htmlFor="course-qa-text">Nội dung câu hỏi / bình luận*</label>
+                            <textarea
+                              id="course-qa-text"
+                              className="form-input form-textarea"
+                              required
+                              rows={3}
+                              placeholder="Đặt câu hỏi hoặc chia sẻ thắc mắc về khóa học..."
+                              value={qaText}
+                              onChange={(e) => setQaText(e.target.value)}
+                            />
+                          </div>
+                          <button type="submit" className="submit-comment-btn" disabled={isSubmittingQa}>
+                            {isSubmittingQa ? 'Đang gửi...' : 'Gửi bình luận'}
+                          </button>
+                        </form>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1114,21 +1424,25 @@ const CourseDetail: React.FC = () => {
               {activeTab === 'reviews' && (
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '24px' }}>
-                    <span style={{ fontSize: '36px', fontWeight: 'bold' }}>{course.rating.toFixed(1)}</span>
+                    <span style={{ fontSize: '36px', fontWeight: 'bold' }}>
+                      {reviewComments.length > 0 ? averageRating.toFixed(1) : '0.0'}
+                    </span>
                     <div>
-                      {renderStars(course.rating)}
-                      <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Đánh giá trung bình ({commentsList.length} lượt nhận xét)</div>
+                      {renderStars(reviewComments.length > 0 ? Math.round(averageRating) : 0)}
+                      <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                        Đánh giá trung bình ({reviewComments.length} lượt đánh giá)
+                      </div>
                     </div>
                   </div>
 
-                  {/* List of comments */}
+                  {/* List of reviews */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     {isLoadingComments ? (
                       <p style={{ color: 'var(--text-muted)' }}>Đang tải đánh giá...</p>
-                    ) : commentsList.length === 0 ? (
+                    ) : reviewComments.length === 0 ? (
                       <p style={{ color: 'var(--text-muted)' }}>Chưa có đánh giá nào cho khóa học này.</p>
                     ) : (
-                      commentsList.map((comm: any) => (
+                      reviewComments.map((comm: any) => (
                         <div key={comm.comment_id} style={{ padding: '16px', background: 'var(--bg-light)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1138,7 +1452,7 @@ const CourseDetail: React.FC = () => {
                                 style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
                               />
                               <div>
-                                <div style={{ fontWeight: 600, fontSize: '15px' }}>{comm.user?.full_name || comm.user?.email?.split('@')[0] || 'Người dùng'}</div>
+                                <div style={{ fontWeight: 600, fontSize: '15px' }}>{comm.user?.full_name || comm.user?.email?.split('@')[0] || 'Học viên'}</div>
                                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                   {new Date(comm.created_at).toLocaleDateString('vi-VN')}
                                 </div>
@@ -1147,8 +1461,9 @@ const CourseDetail: React.FC = () => {
                             {comm.rating && renderStars(comm.rating)}
                           </div>
                           <p style={{ margin: '8px 0 0 0', fontSize: '14px', lineHeight: '1.5', color: 'var(--text-main)' }}>{comm.content}</p>
-                          {(authStorage.getUserRole() === 'admin') && (
+                          {userRole === 'admin' && (
                             <button
+                              type="button"
                               onClick={() => handleDeleteComment(comm.comment_id)}
                               style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                             >
@@ -1159,126 +1474,113 @@ const CourseDetail: React.FC = () => {
                       ))
                     )}
                   </div>
-                </div>
-              )}
-            </div>
 
-            {/* Leave A Comment / Review Form */}
-            <div className="comments-section" style={{ marginTop: '40px' }}>
-              <h3 className="comments-title">Để lại bình luận & Đánh giá</h3>
+                  {/* Form Đánh giá: chỉ hiển thị khi role là Học viên */}
+                  {permissions.isStudent && (
+                    <div className="comments-section" style={{ marginTop: '32px', paddingTop: '28px' }}>
+                      <h3 className="comments-title" style={{ fontSize: '18px', marginBottom: '14px' }}>
+                        Đánh giá khóa học
+                      </h3>
 
-              {!isAuthenticated ? (
-                <div style={{ padding: '24px', backgroundColor: 'var(--bg-light)', borderRadius: 'var(--radius-md)', textAlign: 'center', margin: '20px 0', border: '1px dashed var(--border)' }}>
-                  <p style={{ fontSize: '16px', color: 'var(--text-main)', marginBottom: '16px', fontWeight: 500 }}>
-                    🔒 Bạn cần đăng nhập để tham gia bình luận và đánh giá khóa học.
-                  </p>
-                  <button
-                    className="submit-comment-btn"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'var(--primary)', color: '#fff', border: 'none', padding: '10px 24px', borderRadius: 'var(--radius-sm)' }}
-                    onClick={() => navigate('/auth')}
-                  >
-                    <LogIn size={18} /> Đăng nhập ngay
-                  </button>
-                </div>
-              ) : isCheckingEnrollment ? (
-                <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                  Đang kiểm tra quyền bình luận...
-                </div>
-              ) : enrollmentStatus && !enrollmentStatus.canComment ? (
-                // Locked: Student has not purchased or not completed the course
-                <div style={{
-                  padding: '20px 24px',
-                  backgroundColor: '#fef9ec',
-                  border: '1px dashed #f59e0b',
-                  borderRadius: 'var(--radius-md)',
-                  margin: '16px 0',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '14px'
-                }}>
-                  <span style={{ fontSize: '28px', flexShrink: 0 }}>🔒</span>
-                  <div>
-                    <p style={{ fontWeight: 700, fontSize: '15px', color: '#92400e', marginBottom: '6px' }}>
-                      Chưa đủ điều kiện bình luận & đánh giá
-                    </p>
-                    <p style={{ fontSize: '14px', color: '#a16207', lineHeight: 1.6, margin: 0 }}>
-                      {enrollmentStatus.reason}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-                    Bình luận với tài khoản: <strong style={{ color: 'var(--primary)' }}>{userName}</strong>
-                  </p>
+                      {isCheckingEnrollment ? (
+                        <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
+                          Đang kiểm tra trạng thái đăng ký khóa học...
+                        </div>
+                      ) : !permissions.canSubmitReview ? (
+                        <div style={{
+                          padding: '16px 20px',
+                          backgroundColor: '#fef9ec',
+                          border: '1px dashed #f59e0b',
+                          borderRadius: 'var(--radius-md)',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '12px'
+                        }}>
+                          <span style={{ fontSize: '22px', flexShrink: 0 }}>🔒</span>
+                          <div>
+                            <p style={{ fontWeight: 700, fontSize: '14.5px', color: '#92400e', margin: '0 0 4px 0' }}>
+                              Bạn chỉ được xem đánh giá
+                            </p>
+                            <p style={{ fontSize: '13.5px', color: '#a16207', lineHeight: 1.5, margin: 0 }}>
+                              {permissions.reviewBlockedReason}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '14px' }}>
+                            Đánh giá với tài khoản Học viên: <strong style={{ color: 'var(--primary)' }}>{userName}</strong>
+                          </p>
 
-                  {errorMsg && (
-                    <div style={{ padding: '12px', background: '#fef2f2', color: '#dc2626', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
-                      <AlertCircle size={18} />
-                      <span>{errorMsg}</span>
+                          {errorMsg && (
+                            <div style={{ padding: '12px', background: '#fef2f2', color: '#dc2626', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                              <AlertCircle size={18} />
+                              <span>{errorMsg}</span>
+                            </div>
+                          )}
+
+                          {successMsg && (
+                            <div style={{ padding: '12px', background: '#ecfdf5', color: '#059669', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                              <CheckCircle2 size={18} />
+                              <span>{successMsg}</span>
+                            </div>
+                          )}
+
+                          <form className="comment-form" onSubmit={handleReviewSubmit}>
+                            <div className="form-group" style={{ marginBottom: '12px' }}>
+                              <label className="form-label">Chọn mức độ đánh giá (Điểm số):</label>
+                              <div style={{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
+                                {[1, 2, 3, 4, 5].map((starNum) => (
+                                  <button
+                                    type="button"
+                                    key={starNum}
+                                    onClick={() => setSelectedRating(starNum)}
+                                    style={{
+                                      background: selectedRating >= starNum ? '#fef3c7' : 'var(--bg-light)',
+                                      border: selectedRating >= starNum ? '1px solid #f59e0b' : '1px solid var(--border)',
+                                      borderRadius: '6px',
+                                      padding: '6px 12px',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      fontWeight: 600,
+                                      color: selectedRating >= starNum ? '#d97706' : 'var(--text-muted)'
+                                    }}
+                                  >
+                                    <Star size={14} fill={selectedRating >= starNum ? '#f59e0b' : 'none'} color={selectedRating >= starNum ? '#f59e0b' : '#94a3b8'} />
+                                    {starNum} Sao
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="form-group">
+                              <label className="form-label" htmlFor="course-comment-text">Nhận xét của bạn*</label>
+                              <textarea
+                                id="course-comment-text"
+                                className="form-input form-textarea"
+                                required
+                                rows={4}
+                                placeholder="Chia sẻ trải nghiệm học tập của bạn về khóa học này..."
+                                value={commentText}
+                                onChange={(e) => setCommentText(e.target.value)}
+                              />
+                            </div>
+
+                            <button type="submit" className="submit-comment-btn" disabled={isSubmitting}>
+                              {isSubmitting ? 'Đang gửi...' : 'Gửi đánh giá'}
+                            </button>
+                          </form>
+                        </>
+                      )}
                     </div>
                   )}
-
-                  {successMsg && (
-                    <div style={{ padding: '12px', background: '#ecfdf5', color: '#059669', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
-                      <CheckCircle2 size={18} />
-                      <span>{successMsg}</span>
-                    </div>
-                  )}
-
-                  <form className="comment-form" onSubmit={handleCommentSubmit}>
-                    <div className="form-group" style={{ marginBottom: '16px' }}>
-                      <label className="form-label">Chọn mức độ đánh giá (Điểm số):</label>
-                      <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                        {[1, 2, 3, 4, 5].map((starNum) => (
-                          <button
-                            type="button"
-                            key={starNum}
-                            onClick={() => setSelectedRating(starNum)}
-                            style={{
-                              background: selectedRating >= starNum ? '#fef3c7' : 'var(--bg-light)',
-                              border: selectedRating >= starNum ? '1px solid #f59e0b' : '1px solid var(--border)',
-                              borderRadius: '6px',
-                              padding: '6px 12px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              fontWeight: 600,
-                              color: selectedRating >= starNum ? '#d97706' : 'var(--text-muted)'
-                            }}
-                          >
-                            <Star size={14} fill={selectedRating >= starNum ? '#f59e0b' : 'none'} color={selectedRating >= starNum ? '#f59e0b' : '#94a3b8'} />
-                            {starNum} Sao
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="course-comment-text">Nội dung bình luận*</label>
-                      <textarea
-                        id="course-comment-text"
-                        className="form-input form-textarea"
-                        required
-                        rows={4}
-                        placeholder="Viết nhận xét của bạn về khóa học này..."
-                        value={commentText}
-                        onChange={(e) => setCommentText(e.target.value)}
-                      />
-                    </div>
-
-                    <button type="submit" className="submit-comment-btn" disabled={isSubmitting}>
-                      {isSubmitting ? 'Đang gửi...' : 'Đăng bình luận & Đánh giá'}
-                    </button>
-                  </form>
-                </>
+                </div>
               )}
             </div>
 
           </div>
-
-          <div></div>
 
         </div>
       </div>
