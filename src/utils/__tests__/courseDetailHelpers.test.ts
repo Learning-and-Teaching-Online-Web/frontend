@@ -1,0 +1,101 @@
+import { describe, it, expect } from 'vitest';
+import {
+  splitCourseComments,
+  getCourseDetailPermissions
+} from '../courseDetailHelpers';
+
+describe('courseDetailHelpers', () => {
+  it('tách chính xác bình luận Hỏi đáp (không rating) và Đánh giá (có 1-5 sao)', () => {
+    const result = splitCourseComments(
+      [
+        { comment_id: '1', content: 'Cho em hỏi lịch học ạ', rating: null, created_at: '2026-12-01' },
+        { comment_id: '2', content: 'Khóa rất hay!', rating: 5, created_at: '2026-12-02' },
+        { comment_id: '3', content: 'Dễ hiểu', rating: 4, created_at: '2026-12-03' }
+      ],
+      5
+    );
+
+    expect(result.qaComments).toHaveLength(1);
+    expect(result.qaComments[0].comment_id).toBe('1');
+    expect(result.reviewComments).toHaveLength(2);
+    expect(result.averageRating).toBe(4.5);
+  });
+
+  it('ẩn form bình luận và đánh giá với Gia sư, Admin, và Khách', () => {
+    const tutorPerm = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'tutor',
+      isAuthor: true,
+      isFree: false,
+      courseType: 'video',
+      myBooking: null
+    });
+    expect(tutorPerm.isStudent).toBe(false);
+    expect(tutorPerm.canPostQuestion).toBe(false);
+    expect(tutorPerm.canSubmitReview).toBe(false);
+    expect(tutorPerm.sidebarMode).toBe('owner_tutor');
+
+    const viewerTutorPerm = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'tutor',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'video',
+      myBooking: null
+    });
+    expect(viewerTutorPerm.sidebarMode).toBe('viewer_tutor');
+
+    const adminPerm = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'admin',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'online',
+      myBooking: null
+    });
+    expect(adminPerm.canPostQuestion).toBe(false);
+    expect(adminPerm.canSubmitReview).toBe(false);
+    expect(adminPerm.sidebarMode).toBe('admin');
+
+    const guestPerm = getCourseDetailPermissions({
+      isAuthenticated: false,
+      userRole: null,
+      isAuthor: false,
+      isFree: false,
+      courseType: 'video',
+      myBooking: null
+    });
+    expect(guestPerm.canPostQuestion).toBe(false);
+    expect(guestPerm.canSubmitReview).toBe(false);
+    expect(guestPerm.sidebarMode).toBe('enroll_cta');
+  });
+
+  it('học viên chưa mua chỉ được bình luận Hỏi đáp và xem đánh giá, không được đánh giá; đã mua khóa Video mới được đánh giá', () => {
+    const unpurchasedStudent = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'student',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'video',
+      myBooking: null
+    });
+    expect(unpurchasedStudent.isStudent).toBe(true);
+    expect(unpurchasedStudent.canPostQuestion).toBe(true);
+    expect(unpurchasedStudent.canSubmitReview).toBe(false);
+    expect(unpurchasedStudent.reviewBlockedReason).toContain('chưa đăng ký mua khóa học');
+    expect(unpurchasedStudent.sidebarMode).toBe('enroll_cta');
+
+    const paidVideoStudent = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'student',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'video',
+      myBooking: { booking_id: 'b-1', payment_status: 'paid', status: 'confirmed' }
+    });
+    expect(paidVideoStudent.canPostQuestion).toBe(true);
+    expect(paidVideoStudent.canSubmitReview).toBe(true);
+    expect(paidVideoStudent.sidebarMode).toBe('student_enrolled');
+  });
+});
+
