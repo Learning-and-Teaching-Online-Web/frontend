@@ -239,6 +239,39 @@ export function buildEnrichedSubmitResult(
   };
 }
 
+export interface SharedLessonQuizOption {
+  option_id: string;
+  question_id?: string;
+  content: string;
+  is_correct?: boolean;
+  order_index: number;
+}
+
+export interface SharedLessonQuizQuestion {
+  question_id: string;
+  quiz_id?: string;
+  question_text: string;
+  question_type?: string;
+  explanation?: string | null;
+  points?: number;
+  order_index: number;
+  options: SharedLessonQuizOption[];
+}
+
+export interface SharedLessonQuizDetail {
+  quiz_id: string;
+  course_id: string;
+  lesson_id?: string | null;
+  title: string;
+  description?: string | null;
+  time_limit_minutes?: number | null;
+  max_attempts?: number;
+  passing_score?: number | null;
+  status?: string;
+  generated_by_ai?: boolean;
+  questions: SharedLessonQuizQuestion[];
+}
+
 export const quizApi = {
   getMyAttempts: async () => {
     const response = await axiosClient.get('/quizzes/my-attempts');
@@ -273,8 +306,8 @@ export const quizApi = {
     return response.data;
   },
 
-  getOrGenerateLessonQuiz: async (lessonId: string): Promise<ApiResponse<ExamQuizData>> => {
-    const response = await axiosClient.get<ApiResponse<ExamQuizData>>(
+  getOrGenerateLessonQuiz: async (lessonId: string): Promise<ApiResponse<SharedLessonQuizDetail>> => {
+    const response = await axiosClient.get<ApiResponse<SharedLessonQuizDetail>>(
       `/quizzes/by-lesson/${lessonId}`
     );
     return response.data;
@@ -283,8 +316,8 @@ export const quizApi = {
   regenerateLessonQuiz: async (
     lessonId: string,
     payload?: { numQuestions?: number; difficulty?: QuizDifficulty; passingScore?: number }
-  ): Promise<ApiResponse<ExamQuizData>> => {
-    const response = await axiosClient.post<ApiResponse<ExamQuizData>>(
+  ): Promise<ApiResponse<SharedLessonQuizDetail>> => {
+    const response = await axiosClient.post<ApiResponse<SharedLessonQuizDetail>>(
       `/quizzes/by-lesson/${lessonId}/regenerate`,
       payload || {}
     );

@@ -14,11 +14,13 @@ import {
   AlertCircle,
   Loader2,
   FileText,
-  Target
+  Target,
+  Eye
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { courseApi, type SharedLessonQuizSummary } from '../../services/courseApi';
-import { quizApi } from '../../services/quizApi';
+import { quizApi, type SharedLessonQuizDetail } from '../../services/quizApi';
+import { LessonQuizPreviewModal } from './LessonQuizPreviewModal';
 import type {
   CourseLessonItem,
   LessonApprovalStatus,
@@ -218,11 +220,17 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
     Record<string, SharedLessonQuizSummary>
   >({});
   const [regeneratingQuizLessonId, setRegeneratingQuizLessonId] = useState<string | null>(null);
+  const [previewQuizTarget, setPreviewQuizTarget] = useState<{
+    lessonId: string;
+    lessonTitle: string;
+    quiz: SharedLessonQuizDetail | null;
+  } | null>(null);
+  const [isLoadingPreviewQuiz, setIsLoadingPreviewQuiz] = useState<boolean>(false);
 
   useEffect(() => {
     let isMounted = true;
     const targetCourseId = selectedCourse?.course_id;
-    if (!isOpen || !targetCourseId || !isVideoCourseType(selectedCourse?.type)) {
+    if (!isOpen || !targetCourseId) {
       return;
     }
 
@@ -240,7 +248,7 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, selectedCourse?.course_id, selectedCourse?.type, lessons.length]);
+  }, [isOpen, selectedCourse?.course_id, lessons.length]);
 
   const handleRegenerateSharedQuiz = async (les: CourseLessonItem) => {
     const lessonId = les.lesson_id || '';
@@ -255,12 +263,19 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
             quiz_id: res.data.quiz_id,
             lesson_id: lessonId,
             title: res.data.title,
-            passing_score: 5,
+            passing_score: res.data.passing_score ?? 5,
             question_count: res.data.questions?.length ?? 5,
             generated_by_ai: true,
             created_at: new Date().toISOString()
           }
         }));
+        if (previewQuizTarget && previewQuizTarget.lessonId === lessonId) {
+          setPreviewQuizTarget({
+            lessonId,
+            lessonTitle: les.title,
+            quiz: res.data
+          });
+        }
         toast.success(`Đã tạo đề Quiz chung cho "${les.title}"!`);
       } else {
         toast.error(res?.error || 'Không thể sinh đề Quiz cho bài giảng này.');
@@ -269,6 +284,47 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
       toast.error(err?.response?.data?.error || 'Lỗi khi tạo đề Quiz chung cho bài giảng.');
     } finally {
       setRegeneratingQuizLessonId(null);
+    }
+  };
+
+  const handleOpenPreviewSharedQuiz = async (les: CourseLessonItem) => {
+    const lessonId = les.lesson_id || '';
+    if (!lessonId) return;
+    setPreviewQuizTarget({
+      lessonId,
+      lessonTitle: les.title,
+      quiz: null
+    });
+    setIsLoadingPreviewQuiz(true);
+    try {
+      const res = await quizApi.getOrGenerateLessonQuiz(lessonId);
+      if (res?.success && res.data) {
+        setPreviewQuizTarget({
+          lessonId,
+          lessonTitle: les.title,
+          quiz: res.data
+        });
+        setSharedQuizzesById((prev) => ({
+          ...prev,
+          [lessonId]: {
+            quiz_id: res.data.quiz_id,
+            lesson_id: lessonId,
+            title: res.data.title,
+            passing_score: res.data.passing_score ?? 5,
+            question_count: res.data.questions?.length ?? 5,
+            generated_by_ai: Boolean(res.data.generated_by_ai),
+            created_at: prev[lessonId]?.created_at || new Date().toISOString()
+          }
+        }));
+      } else {
+        toast.error(res?.error || 'Không thể tải đề Quiz chung của bài giảng.');
+        setPreviewQuizTarget(null);
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Không thể tải đề Quiz chung của bài giảng.');
+      setPreviewQuizTarget(null);
+    } finally {
+      setIsLoadingPreviewQuiz(false);
     }
   };
 
@@ -654,31 +710,52 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                             <RefreshCw size={13} /> Tạo lại tóm tắt
                           </button>
                           {approvalBadge.status === 'approved' && (
-                            <button
-                              type="button"
-                              disabled={regeneratingQuizLessonId === id}
-                              onClick={() => void handleRegenerateSharedQuiz(les)}
-                              className="btn-secondary-db"
-                              style={{
-                                padding: '5px 10px',
-                                fontSize: '12px',
-                                background: '#faf5ff',
-                                color: '#6d28d9',
-                                border: '1px solid #ddd6fe',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                opacity: regeneratingQuizLessonId === id ? 0.6 : 1
-                              }}
-                              title="Tạo hoặc làm mới đề Quiz dùng chung cho tất cả học viên ở bài này"
-                            >
-                              <Target size={13} />{' '}
-                              {regeneratingQuizLessonId === id
-                                ? 'Đang sinh Quiz...'
-                                : sharedQuizzesById[id]
-                                  ? 'Tạo lại Quiz'
-                                  : 'Sinh Quiz chung'}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenPreviewSharedQuiz(les)}
+                                className="btn-secondary-db"
+                                data-testid={`btn-tutor-preview-quiz-${id}`}
+                                style={{
+                                  padding: '5px 10px',
+                                  fontSize: '12px',
+                                  background: '#eef2ff',
+                                  color: '#4338ca',
+                                  border: '1px solid #c7d2fe',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                                title="Xem nội dung câu hỏi & đáp án của Quiz chung"
+                              >
+                                <Eye size={13} /> Xem Quiz
+                              </button>
+                              <button
+                                type="button"
+                                disabled={regeneratingQuizLessonId === id}
+                                onClick={() => void handleRegenerateSharedQuiz(les)}
+                                className="btn-secondary-db"
+                                style={{
+                                  padding: '5px 10px',
+                                  fontSize: '12px',
+                                  background: '#faf5ff',
+                                  color: '#6d28d9',
+                                  border: '1px solid #ddd6fe',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  opacity: regeneratingQuizLessonId === id ? 0.6 : 1
+                                }}
+                                title="Tạo hoặc làm mới đề Quiz dùng chung cho tất cả học viên ở bài này"
+                              >
+                                <Target size={13} />{' '}
+                                {regeneratingQuizLessonId === id
+                                  ? 'Đang sinh Quiz...'
+                                  : sharedQuizzesById[id]
+                                    ? 'Tạo lại Quiz'
+                                    : 'Sinh Quiz chung'}
+                              </button>
+                            </>
                           )}
                           {les.video_url && (
                             <a
@@ -917,6 +994,30 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
           <button type="button" className="btn-secondary-db" onClick={onClose}>Đóng</button>
         </div>
       </div>
+
+      <LessonQuizPreviewModal
+        isOpen={Boolean(previewQuizTarget)}
+        onClose={() => setPreviewQuizTarget(null)}
+        lessonTitle={previewQuizTarget?.lessonTitle}
+        quiz={previewQuizTarget?.quiz ?? null}
+        isLoading={isLoadingPreviewQuiz}
+        isRegenerating={
+          Boolean(previewQuizTarget?.lessonId) &&
+          regeneratingQuizLessonId === previewQuizTarget?.lessonId
+        }
+        onRegenerate={
+          previewQuizTarget
+            ? () => {
+                const targetLesson = lessons.find(
+                  (item) => (item.lesson_id || '') === previewQuizTarget.lessonId
+                );
+                if (targetLesson) {
+                  void handleRegenerateSharedQuiz(targetLesson);
+                }
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

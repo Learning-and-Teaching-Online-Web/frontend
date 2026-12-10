@@ -13,8 +13,10 @@ import {
   quizApi,
   buildEnrichedSubmitResult,
   mapSubmitResultToModalData,
-  type GeneratedQuizData
+  type GeneratedQuizData,
+  type SharedLessonQuizDetail
 } from '../services/quizApi';
+import { LessonQuizPreviewModal } from '../components/teacher/LessonQuizPreviewModal';
 import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
@@ -80,6 +82,13 @@ const CourseDetail: React.FC = () => {
   const [isSubmittingLessonQuiz, setIsSubmittingLessonQuiz] = useState<boolean>(false);
   const [lessonQuizResult, setLessonQuizResult] = useState<QuizResultData | null>(null);
   const [lessonQuizResultOpen, setLessonQuizResultOpen] = useState<boolean>(false);
+  const [teacherPreviewQuiz, setTeacherPreviewQuiz] = useState<{
+    lessonId: string;
+    lessonTitle: string;
+    quiz: SharedLessonQuizDetail | null;
+  } | null>(null);
+  const [isLoadingTeacherPreviewQuiz, setIsLoadingTeacherPreviewQuiz] = useState<boolean>(false);
+  const [isRegeneratingTeacherQuiz, setIsRegeneratingTeacherQuiz] = useState<boolean>(false);
   const [myAttendances, setMyAttendances] = useState<
     Record<string, StudentCourseScheduleAttendanceItem>
   >({});
@@ -380,11 +389,12 @@ const CourseDetail: React.FC = () => {
           // Check enrollment status after course is loaded
           if (isAuthenticated) {
             await checkEnrollmentStatus(res.data.type || 'online');
-            if (authStorage.getUserRole() === 'student') {
-              try {
+            try {
+              const quizzesPromise = courseApi.getCourseLessonQuizzes(courseId);
+              if (authStorage.getUserRole() === 'student') {
                 const [progressRes, quizzesRes] = await Promise.allSettled([
                   courseApi.getProgress(courseId),
-                  courseApi.getCourseLessonQuizzes(courseId)
+                  quizzesPromise
                 ]);
                 if (
                   progressRes.status === 'fulfilled' &&
@@ -400,9 +410,14 @@ const CourseDetail: React.FC = () => {
                 ) {
                   setLessonQuizzesById(quizzesRes.value.data);
                 }
-              } catch (progressErr) {
-                console.error('Error fetching course progress:', progressErr);
+              } else {
+                const quizzesRes = await quizzesPromise;
+                if (quizzesRes?.success && quizzesRes.data) {
+                  setLessonQuizzesById(quizzesRes.data);
+                }
               }
+            } catch (progressErr) {
+              console.error('Error fetching course progress:', progressErr);
             }
           }
         } else {
@@ -1382,6 +1397,68 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
+                                {(isAuthor || isAdmin) && isLessonApproved && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setTeacherPreviewQuiz({
+                                        lessonId,
+                                        lessonTitle: item.title,
+                                        quiz: null
+                                      });
+                                      setIsLoadingTeacherPreviewQuiz(true);
+                                      try {
+                                        const qRes = await quizApi.getOrGenerateLessonQuiz(lessonId);
+                                        if (qRes?.success && qRes.data) {
+                                          setTeacherPreviewQuiz({
+                                            lessonId,
+                                            lessonTitle: item.title,
+                                            quiz: qRes.data
+                                          });
+                                          setLessonQuizzesById((prev) => ({
+                                            ...prev,
+                                            [lessonId]: {
+                                              quiz_id: qRes.data.quiz_id,
+                                              lesson_id: lessonId,
+                                              title: qRes.data.title,
+                                              passing_score: qRes.data.passing_score ?? 5,
+                                              question_count: qRes.data.questions?.length ?? 5,
+                                              generated_by_ai: Boolean(qRes.data.generated_by_ai),
+                                              created_at: prev[lessonId]?.created_at || new Date().toISOString()
+                                            }
+                                          }));
+                                        } else {
+                                          toast.error(qRes?.error || 'Không thể tải Quiz chung.');
+                                          setTeacherPreviewQuiz(null);
+                                        }
+                                      } catch (err: any) {
+                                        toast.error(err?.response?.data?.error || 'Không thể tải Quiz chung.');
+                                        setTeacherPreviewQuiz(null);
+                                      } finally {
+                                        setIsLoadingTeacherPreviewQuiz(false);
+                                      }
+                                    }}
+                                    style={{
+                                      border: '1px solid #ddd6fe',
+                                      background: '#faf5ff',
+                                      color: '#6d28d9',
+                                      fontSize: '13px',
+                                      fontWeight: 600,
+                                      padding: '6px 12px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px'
+                                    }}
+                                  >
+                                    <Target size={14} />{' '}
+                                    {sharedQuizInfo
+                                      ? `Xem Quiz chung (${sharedQuizInfo.question_count} câu)`
+                                      : 'Xem / Sinh Quiz chung'}
+                                  </button>
+                                )}
+
                                 {permissions.canShowWatchVideoButton && canViewThisLesson && item.url && item.url !== '#' ? (
                                   canPlayInlineVideo ? (
                                     <button
@@ -1981,6 +2058,51 @@ const CourseDetail: React.FC = () => {
         isOpen={lessonQuizResultOpen}
         onClose={() => setLessonQuizResultOpen(false)}
         result={lessonQuizResult}
+      />
+
+      {/* Tutor / Admin Shared Quiz Preview Modal */}
+      <LessonQuizPreviewModal
+        isOpen={Boolean(teacherPreviewQuiz)}
+        onClose={() => setTeacherPreviewQuiz(null)}
+        lessonTitle={teacherPreviewQuiz?.lessonTitle}
+        quiz={teacherPreviewQuiz?.quiz ?? null}
+        isLoading={isLoadingTeacherPreviewQuiz}
+        isRegenerating={isRegeneratingTeacherQuiz}
+        onRegenerate={
+          teacherPreviewQuiz
+            ? async () => {
+                setIsRegeneratingTeacherQuiz(true);
+                try {
+                  const res = await quizApi.regenerateLessonQuiz(teacherPreviewQuiz.lessonId);
+                  if (res?.success && res.data) {
+                    setTeacherPreviewQuiz({
+                      ...teacherPreviewQuiz,
+                      quiz: res.data
+                    });
+                    setLessonQuizzesById((prev) => ({
+                      ...prev,
+                      [teacherPreviewQuiz.lessonId]: {
+                        quiz_id: res.data.quiz_id,
+                        lesson_id: teacherPreviewQuiz.lessonId,
+                        title: res.data.title,
+                        passing_score: res.data.passing_score ?? 5,
+                        question_count: res.data.questions?.length ?? 5,
+                        generated_by_ai: true,
+                        created_at: new Date().toISOString()
+                      }
+                    }));
+                    toast.success('Đã tạo lại đề Quiz chung mới cho bài giảng!');
+                  } else {
+                    toast.error(res?.error || 'Không thể sinh lại đề Quiz.');
+                  }
+                } catch (err: any) {
+                  toast.error(err?.response?.data?.error || 'Không thể sinh lại đề Quiz.');
+                } finally {
+                  setIsRegeneratingTeacherQuiz(false);
+                }
+              }
+            : undefined
+        }
       />
     </div>
   );
