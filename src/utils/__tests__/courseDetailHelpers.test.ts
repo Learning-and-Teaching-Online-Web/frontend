@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   splitCourseComments,
-  getCourseDetailPermissions
+  getCourseDetailPermissions,
+  resolveCourseDetailTab
 } from '../courseDetailHelpers';
 
 describe('courseDetailHelpers', () => {
@@ -98,6 +99,16 @@ describe('courseDetailHelpers', () => {
     expect(paidVideoStudent.canSubmitReview).toBe(true);
     expect(paidVideoStudent.canShowWatchVideoButton).toBe(true);
     expect(paidVideoStudent.sidebarMode).toBe('student_enrolled');
+  });
+
+  it('resolveCourseDetailTab chỉ nhận tab hợp lệ và mặc định về overview', () => {
+    expect(resolveCourseDetailTab('curriculum')).toBe('curriculum');
+    expect(resolveCourseDetailTab('reviews')).toBe('reviews');
+    expect(resolveCourseDetailTab('faqs')).toBe('faqs');
+    expect(resolveCourseDetailTab('instructor')).toBe('instructor');
+    expect(resolveCourseDetailTab('overview')).toBe('overview');
+    expect(resolveCourseDetailTab('invalid-tab')).toBe('overview');
+    expect(resolveCourseDetailTab(null)).toBe('overview');
   });
 });
 

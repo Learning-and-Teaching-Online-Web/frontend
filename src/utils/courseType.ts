@@ -42,6 +42,7 @@ export function resolveLearnCourseAction(course: {
   course_id?: string;
   title: string;
   paymentStatus?: string;
+  type?: string | null;
 }): { canNavigate: true; path: string } | { canNavigate: false; message: string } {
   if (course.paymentStatus === 'unpaid') {
     return {
@@ -55,9 +56,10 @@ export function resolveLearnCourseAction(course: {
       message: 'Không tìm thấy thông tin khóa học để mở.'
     };
   }
+  const basePath = `/courses/${course.course_id}`;
   return {
     canNavigate: true,
-    path: `/courses/${course.course_id}`
+    path: isVideoCourseType(course.type) ? `${basePath}?tab=curriculum` : basePath
   };
 }
 

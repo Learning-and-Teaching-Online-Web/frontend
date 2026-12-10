@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Clock, Users, BookOpen, HelpCircle, Star, Award, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target, MessageSquare, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
@@ -16,14 +16,19 @@ import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
 import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
 import {
   getCourseDetailPermissions,
-  splitCourseComments
+  resolveCourseDetailTab,
+  splitCourseComments,
+  type CourseDetailTab
 } from '../utils/courseDetailHelpers';
 import '../styles/CourseDetail.css';
 
 const CourseDetail: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'overview' | 'curriculum' | 'instructor' | 'faqs' | 'reviews'>('overview');
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<CourseDetailTab>(() => resolveCourseDetailTab(tabParam));
+  const autoScrolledTabKeyRef = useRef<string | null>(null);
   const [course, setCourse] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
@@ -291,6 +296,21 @@ const CourseDetail: React.FC = () => {
       fetchCourseComments(courseId);
     }
   }, [courseId, isAuthenticated]);
+
+  useEffect(() => {
+    setActiveTab(resolveCourseDetailTab(tabParam));
+  }, [courseId, tabParam]);
+
+  useEffect(() => {
+    if (tabParam !== 'curriculum' || isLoading || !course) return;
+    const scrollKey = `${courseId || ''}:${tabParam}`;
+    if (autoScrolledTabKeyRef.current === scrollKey) return;
+    autoScrolledTabKeyRef.current = scrollKey;
+
+    requestAnimationFrame(() => {
+      document.getElementById('course-detail-tabs')?.scrollIntoView({ behavior: 'smooth' });
+    });
+  }, [courseId, tabParam, isLoading, course]);
 
   const handleToggleFavoriteTutor = async () => {
     if (!isAuthenticated) {

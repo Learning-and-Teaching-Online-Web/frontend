@@ -20,6 +20,26 @@ export interface CourseBookingRecord {
   payment_status?: string;
 }
 
+export type CourseDetailTab = 'overview' | 'curriculum' | 'instructor' | 'faqs' | 'reviews';
+
+const VALID_COURSE_DETAIL_TABS: ReadonlySet<string> = new Set([
+  'overview',
+  'curriculum',
+  'instructor',
+  'faqs',
+  'reviews'
+]);
+
+/**
+ * Chuẩn hóa query param `?tab=...` sang tab hợp lệ của trang chi tiết khóa học.
+ */
+export function resolveCourseDetailTab(tabParam: string | null | undefined): CourseDetailTab {
+  if (tabParam && VALID_COURSE_DETAIL_TABS.has(tabParam)) {
+    return tabParam as CourseDetailTab;
+  }
+  return 'overview';
+}
+
 export type CourseSidebarMode =
   | 'owner_tutor'
   | 'viewer_tutor'
