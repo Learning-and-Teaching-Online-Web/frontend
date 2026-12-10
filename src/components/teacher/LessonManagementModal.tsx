@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Plus,
@@ -13,8 +13,12 @@ import {
   Upload,
   AlertCircle,
   Loader2,
-  FileText
+  FileText,
+  Target
 } from 'lucide-react';
+import { toast } from 'react-toastify';
+import { courseApi, type SharedLessonQuizSummary } from '../../services/courseApi';
+import { quizApi } from '../../services/quizApi';
 import type {
   CourseLessonItem,
   LessonApprovalStatus,
@@ -210,6 +214,64 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
   onRegenerateLessonSummary,
   onSaveLessonSummary
 }) => {
+  const [sharedQuizzesById, setSharedQuizzesById] = useState<
+    Record<string, SharedLessonQuizSummary>
+  >({});
+  const [regeneratingQuizLessonId, setRegeneratingQuizLessonId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const targetCourseId = selectedCourse?.course_id;
+    if (!isOpen || !targetCourseId || !isVideoCourseType(selectedCourse?.type)) {
+      return;
+    }
+
+    courseApi
+      .getCourseLessonQuizzes(targetCourseId)
+      .then((res) => {
+        if (isMounted && res?.success && res.data) {
+          setSharedQuizzesById(res.data);
+        }
+      })
+      .catch(() => {
+        // Ignore silent fetch errors
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, selectedCourse?.course_id, selectedCourse?.type, lessons.length]);
+
+  const handleRegenerateSharedQuiz = async (les: CourseLessonItem) => {
+    const lessonId = les.lesson_id || '';
+    if (!lessonId || regeneratingQuizLessonId === lessonId) return;
+    setRegeneratingQuizLessonId(lessonId);
+    try {
+      const res = await quizApi.regenerateLessonQuiz(lessonId);
+      if (res?.success && res.data) {
+        setSharedQuizzesById((prev) => ({
+          ...prev,
+          [lessonId]: {
+            quiz_id: res.data.quiz_id,
+            lesson_id: lessonId,
+            title: res.data.title,
+            passing_score: 5,
+            question_count: res.data.questions?.length ?? 5,
+            generated_by_ai: true,
+            created_at: new Date().toISOString()
+          }
+        }));
+        toast.success(`Đã tạo đề Quiz chung cho "${les.title}"!`);
+      } else {
+        toast.error(res?.error || 'Không thể sinh đề Quiz cho bài giảng này.');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Lỗi khi tạo đề Quiz chung cho bài giảng.');
+    } finally {
+      setRegeneratingQuizLessonId(null);
+    }
+  };
+
   if (!isOpen || !selectedCourse) return null;
 
   const isAnyProcessing = lessons.some((lesson) => lesson.summary_status === 'processing');
@@ -529,6 +591,23 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                               >
                                 {badge.label}
                               </span>
+                              {approvalBadge.status === 'approved' && (
+                                <span
+                                  style={{
+                                    fontSize: '11.5px',
+                                    fontWeight: 600,
+                                    background: sharedQuizzesById[id] ? '#f5f3ff' : '#f8fafc',
+                                    color: sharedQuizzesById[id] ? '#6d28d9' : '#64748b',
+                                    border: sharedQuizzesById[id] ? '1px solid #ddd6fe' : '1px solid #cbd5e1',
+                                    padding: '2px 8px',
+                                    borderRadius: '999px'
+                                  }}
+                                >
+                                  {sharedQuizzesById[id]
+                                    ? `🎯 Quiz chung (${sharedQuizzesById[id].question_count} câu)`
+                                    : 'Chưa có Quiz chung'}
+                                </span>
+                              )}
                             </div>
                             {les.description && (
                               <div style={{ fontSize: '12px', color: 'var(--text-light)', marginTop: '2px' }}>
@@ -574,6 +653,33 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                           >
                             <RefreshCw size={13} /> Tạo lại tóm tắt
                           </button>
+                          {approvalBadge.status === 'approved' && (
+                            <button
+                              type="button"
+                              disabled={regeneratingQuizLessonId === id}
+                              onClick={() => void handleRegenerateSharedQuiz(les)}
+                              className="btn-secondary-db"
+                              style={{
+                                padding: '5px 10px',
+                                fontSize: '12px',
+                                background: '#faf5ff',
+                                color: '#6d28d9',
+                                border: '1px solid #ddd6fe',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                opacity: regeneratingQuizLessonId === id ? 0.6 : 1
+                              }}
+                              title="Tạo hoặc làm mới đề Quiz dùng chung cho tất cả học viên ở bài này"
+                            >
+                              <Target size={13} />{' '}
+                              {regeneratingQuizLessonId === id
+                                ? 'Đang sinh Quiz...'
+                                : sharedQuizzesById[id]
+                                  ? 'Tạo lại Quiz'
+                                  : 'Sinh Quiz chung'}
+                            </button>
+                          )}
                           {les.video_url && (
                             <a
                               href={les.video_url}
