@@ -7,7 +7,8 @@ import {
   BookOpen, 
   ClipboardList,
   FileText,
-  CreditCard, 
+  CreditCard,
+  ShieldCheck,
   LogOut
 } from 'lucide-react';
 
@@ -26,6 +27,7 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({ onLogout }) => {
     { path: '/admin/class-requests', label: 'Lớp học Offline', icon: <ClipboardList size={20} /> },
     { path: '/admin/articles', label: 'Bài viết Blog', icon: <FileText size={20} /> },
     { path: '/admin/payouts', label: 'Giao dịch & Rút tiền', icon: <CreditCard size={20} /> },
+    { path: '/admin/policies', label: 'Chính sách & Hoàn tiền', icon: <ShieldCheck size={20} /> },
   ];
 
   return (
