@@ -1055,7 +1055,7 @@ const CourseDetail: React.FC = () => {
                                   </button>
                                 )}
 
-                                {canViewThisLesson && item.url && item.url !== '#' ? (
+                                {permissions.canShowWatchVideoButton && canViewThisLesson && item.url && item.url !== '#' ? (
                                   embedUrl ? (
                                     <button
                                       onClick={() => handleOpenLessonModal(item)}
@@ -1102,7 +1102,7 @@ const CourseDetail: React.FC = () => {
                                       {item.type === 'pdf' ? 'Tải PDF' : 'Mở liên kết'} <ExternalLink size={14} />
                                     </a>
                                   )
-                                ) : canViewThisLesson && !hasLessonAccess ? (
+                                ) : permissions.canShowWatchVideoButton && canViewThisLesson && !hasLessonAccess ? (
                                   <button
                                     type="button"
                                     onClick={() =>

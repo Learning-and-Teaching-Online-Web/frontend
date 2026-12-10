@@ -33,6 +33,7 @@ describe('courseDetailHelpers', () => {
     expect(tutorPerm.isStudent).toBe(false);
     expect(tutorPerm.canPostQuestion).toBe(false);
     expect(tutorPerm.canSubmitReview).toBe(false);
+    expect(tutorPerm.canShowWatchVideoButton).toBe(false);
     expect(tutorPerm.sidebarMode).toBe('owner_tutor');
 
     const viewerTutorPerm = getCourseDetailPermissions({
@@ -95,6 +96,7 @@ describe('courseDetailHelpers', () => {
     });
     expect(paidVideoStudent.canPostQuestion).toBe(true);
     expect(paidVideoStudent.canSubmitReview).toBe(true);
+    expect(paidVideoStudent.canShowWatchVideoButton).toBe(true);
     expect(paidVideoStudent.sidebarMode).toBe('student_enrolled');
   });
 });

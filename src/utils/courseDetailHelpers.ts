@@ -32,6 +32,7 @@ export interface CourseDetailPermissions {
   isStudent: boolean;
   canPostQuestion: boolean;
   canSubmitReview: boolean;
+  canShowWatchVideoButton: boolean;
   reviewBlockedReason: string;
   sidebarMode: CourseSidebarMode;
 }
@@ -137,6 +138,7 @@ export function getCourseDetailPermissions(params: {
     isStudent,
     canPostQuestion,
     canSubmitReview,
+    canShowWatchVideoButton: userRole !== 'tutor',
     reviewBlockedReason,
     sidebarMode
   };
