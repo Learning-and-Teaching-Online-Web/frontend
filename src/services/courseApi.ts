@@ -26,6 +26,36 @@ export interface StudentCourseAttendanceResponse {
   error?: string;
 }
 
+export interface LessonProgressDetail {
+  lesson_id: string;
+  watched_seconds: number;
+  video_duration_seconds: number;
+  video_progress_percent: number;
+  video_qualified: boolean;
+  quiz_passed: boolean;
+  passed_attempt_id?: string | null;
+  is_completed: boolean;
+  completed_at?: string | null;
+}
+
+export interface CourseProgressData {
+  completed_lesson_ids: string[];
+  total_lessons: number;
+  completed_lessons: number;
+  progress: number;
+  lesson_progress_map?: Record<string, LessonProgressDetail>;
+}
+
+export interface SharedLessonQuizSummary {
+  quiz_id: string;
+  lesson_id: string;
+  title: string;
+  passing_score: number | null;
+  question_count: number;
+  generated_by_ai: boolean;
+  created_at: string;
+}
+
 export interface LessonUpsertPayload {
   title?: string;
   video_url?: string;
@@ -247,16 +277,34 @@ export const courseApi = {
     return response.data;
   },
 
-  // Student lesson progress (Option 1: manual lesson completion)
-  getProgress: async (courseId: string) => {
+  // Student lesson progress (80% video watch + quiz pass)
+  getProgress: async (
+    courseId: string
+  ): Promise<{ success: boolean; data?: CourseProgressData; error?: string }> => {
     const response = await axiosClient.get(`/courses/${courseId}/progress`);
     return response.data;
   },
 
-  updateLessonProgress: async (courseId: string, lessonId: string, isCompleted: boolean) => {
-    const response = await axiosClient.post(`/courses/${courseId}/lessons/${lessonId}/progress`, {
-      is_completed: isCompleted
-    });
+  reportWatchProgress: async (
+    courseId: string,
+    lessonId: string,
+    payload: { watched_seconds: number; duration_seconds: number }
+  ): Promise<{
+    success: boolean;
+    data?: CourseProgressData & { lesson_progress?: LessonProgressDetail };
+    error?: string;
+  }> => {
+    const response = await axiosClient.post(
+      `/courses/${courseId}/lessons/${lessonId}/watch-progress`,
+      payload
+    );
+    return response.data;
+  },
+
+  getCourseLessonQuizzes: async (
+    courseId: string
+  ): Promise<{ success: boolean; data?: Record<string, SharedLessonQuizSummary>; error?: string }> => {
+    const response = await axiosClient.get(`/courses/${courseId}/lesson-quizzes`);
     return response.data;
   },
 

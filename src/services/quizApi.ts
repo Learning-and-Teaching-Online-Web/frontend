@@ -273,6 +273,24 @@ export const quizApi = {
     return response.data;
   },
 
+  getOrGenerateLessonQuiz: async (lessonId: string): Promise<ApiResponse<ExamQuizData>> => {
+    const response = await axiosClient.get<ApiResponse<ExamQuizData>>(
+      `/quizzes/by-lesson/${lessonId}`
+    );
+    return response.data;
+  },
+
+  regenerateLessonQuiz: async (
+    lessonId: string,
+    payload?: { numQuestions?: number; difficulty?: QuizDifficulty; passingScore?: number }
+  ): Promise<ApiResponse<ExamQuizData>> => {
+    const response = await axiosClient.post<ApiResponse<ExamQuizData>>(
+      `/quizzes/by-lesson/${lessonId}/regenerate`,
+      payload || {}
+    );
+    return response.data;
+  },
+
   submitQuiz: async (
     quizId: string,
     payload: SubmitQuizPayload
