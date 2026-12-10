@@ -26,6 +26,7 @@ import TutorVerification from '../pages/admin/TutorVerification';
 import CourseModeration from '../pages/admin/CourseModeration';
 import TransactionHistory from '../pages/admin/TransactionHistory';
 import ArticleManagement from '../pages/admin/ArticleManagement';
+import PolicyManagement from '../pages/admin/PolicyManagement';
 import RequestTutorPage from '../pages/RequestTutorPage';
 import OpenClassesPage from '../pages/OpenClassesPage';
 import ClassDetailPage from '../pages/ClassDetailPage';
@@ -76,6 +77,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/admin/courses" element={<CourseModeration />} />
         <Route path="/admin/articles" element={<ArticleManagement />} />
         <Route path="/admin/payouts" element={<TransactionHistory />} />
+        <Route path="/admin/policies" element={<PolicyManagement />} />
         <Route path="/admin/class-requests" element={<AdminClassRequests />} />
       </Route>
 

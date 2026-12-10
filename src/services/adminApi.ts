@@ -1,4 +1,10 @@
 import axiosClient from './axiosClient';
+import type {
+  AdminPoliciesConfigData,
+  PolicySettingsConfig,
+  PublicPoliciesData,
+  UpdatePoliciesResultData,
+} from '../types/policy.types';
 
 export const adminApi = {
   // 1. Dashboard Stats
@@ -92,6 +98,24 @@ export const adminApi = {
   updatePayoutStatus: async (payoutId: string, status: 'pending' | 'processing' | 'completed' | 'failed') => {
     const response = await axiosClient.patch(`/admin/payouts/${payoutId}/status`, { status });
     return response.data;
-  }
+  },
+
+  // 6. System Policies & Refund Configs
+  getPoliciesConfig: async (): Promise<{ success: boolean; data: AdminPoliciesConfigData }> => {
+    const response = await axiosClient.get('/admin/policies');
+    return response.data;
+  },
+
+  updatePoliciesConfig: async (
+    payload: Partial<PolicySettingsConfig>,
+  ): Promise<{ success: boolean; message?: string; data: UpdatePoliciesResultData }> => {
+    const response = await axiosClient.put('/admin/policies', payload);
+    return response.data;
+  },
+
+  getPublicPolicies: async (): Promise<{ success: boolean; data: PublicPoliciesData }> => {
+    const response = await axiosClient.get('/policies');
+    return response.data;
+  },
 };
 export default adminApi;
