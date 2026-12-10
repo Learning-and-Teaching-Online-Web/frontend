@@ -38,16 +38,25 @@ const Footer: React.FC = () => {
 
           {/* Column 2 */}
           <div className="footer-column">
-            <h3>Hỗ trợ</h3>
+            <h3>Hỗ trợ &amp; Chính sách</h3>
             <ul className="footer-links">
+              <li>
+                <Link to="/policies">Chính sách &amp; Hoàn tiền</Link>
+              </li>
+              <li>
+                <Link to="/terms">Điều khoản sử dụng</Link>
+              </li>
+              <li>
+                <Link to="/privacy">Chính sách bảo mật</Link>
+              </li>
+              <li>
+                <Link to="/faq">Hỏi đáp (FAQ)</Link>
+              </li>
               <li>
                 <Link to="/contact">Liên hệ</Link>
               </li>
               <li>
                 <Link to="/blog">Bài viết mới nhất</Link>
-              </li>
-              <li>
-                <Link to="/faq">Hỏi đáp</Link>
               </li>
             </ul>
           </div>

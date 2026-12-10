@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
+import policyApi, { FALLBACK_PUBLIC_POLICIES } from '../services/policyApi';
+import type { PolicyFaqItem } from '../types/policy.types';
 import '../styles/FaqPage.css';
 
 interface FaqItem {
@@ -9,64 +11,68 @@ interface FaqItem {
   answer: string;
 }
 
-const FaqPage: React.FC = () => {
-  // We keep track of multiple open items, with 'left-2' (the second item on the left) open by default to match the screenshot
+interface FaqPageProps {
+  initialFaqs?: PolicyFaqItem[];
+}
+
+const FaqPage: React.FC<FaqPageProps> = ({ initialFaqs }) => {
+  const [faqs, setFaqs] = useState<FaqItem[]>(() =>
+    (initialFaqs ?? FALLBACK_PUBLIC_POLICIES.faqs).map((item, idx) => ({
+      id: item.id ?? `faq-${idx}`,
+      question: item.question,
+      answer: item.answer,
+    })),
+  );
   const [openItems, setOpenItems] = useState<Record<string, boolean>>({
-    'left-2': true,
+    'faq-0': true,
   });
 
+  useEffect(() => {
+    if (initialFaqs) {
+      setFaqs(
+        initialFaqs.map((item, idx) => ({
+          id: item.id ?? `faq-${idx}`,
+          question: item.question,
+          answer: item.answer,
+        })),
+      );
+      return;
+    }
+
+    let cancelled = false;
+    const fetchFaqs = async () => {
+      try {
+        const res = await policyApi.getPublicPolicies();
+        if (!cancelled && res?.success && Array.isArray(res.data?.faqs) && res.data.faqs.length > 0) {
+          setFaqs(
+            res.data.faqs.map((item, idx) => ({
+              id: item.id ?? `faq-${idx}`,
+              question: item.question,
+              answer: item.answer,
+            })),
+          );
+        }
+      } catch {
+        // Giữ dữ liệu fallback tiếng Việt chuẩn NovaLearn nếu lỗi mạng
+      }
+    };
+
+    void fetchFaqs();
+    return () => {
+      cancelled = true;
+    };
+  }, [initialFaqs]);
+
   const toggleAccordion = (id: string) => {
-    setOpenItems(prev => ({
+    setOpenItems((prev) => ({
       ...prev,
-      [id]: !prev[id]
+      [id]: !prev[id],
     }));
   };
 
-  const leftColumnFaqs: FaqItem[] = [
-    {
-      id: 'left-1',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    },
-    {
-      id: 'left-2',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    },
-    {
-      id: 'left-3',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    },
-    {
-      id: 'left-4',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    }
-  ];
-
-  const rightColumnFaqs: FaqItem[] = [
-    {
-      id: 'right-1',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    },
-    {
-      id: 'right-2',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    },
-    {
-      id: 'right-3',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    },
-    {
-      id: 'right-4',
-      question: 'What Does Royalty Free Mean?',
-      answer: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Cras facilisis faucibus odio arcu duis dui, adipiscing facilisis. Urna, donec turpis egestas volutpat. Quisque nec non amet quis. Varius tellus justo odio parturient mauris curabitur lorem in.'
-    }
-  ];
+  const midIndex = Math.ceil(faqs.length / 2);
+  const leftColumnFaqs = faqs.slice(0, midIndex);
+  const rightColumnFaqs = faqs.slice(midIndex);
 
   const renderFaqItem = (item: FaqItem) => {
     const isOpen = !!openItems[item.id];
@@ -94,15 +100,22 @@ const FaqPage: React.FC = () => {
       {/* 1. Breadcrumbs */}
       <div className="breadcrumbs">
         <div className="container breadcrumbs-container">
-          <Link to="/">Homepage</Link>
+          <Link to="/">Trang chủ</Link>
           <span className="breadcrumbs-separator">/</span>
-          <span className="breadcrumbs-current">FAQs</span>
+          <span className="breadcrumbs-current">Hỏi đáp (FAQ)</span>
         </div>
       </div>
 
       {/* 2. Content Section */}
       <div className="container faq-page-container">
-        <h1 className="faq-page-title">FAQs</h1>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '28px' }}>
+          <h1 className="faq-page-title" style={{ marginBottom: 0 }}>Câu hỏi thường gặp (FAQs)</h1>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '14px' }}>
+            <Link to="/policies" style={{ color: 'var(--primary)', fontWeight: 600 }}>Chính sách &amp; Hoàn tiền</Link>
+            <Link to="/terms" style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Điều khoản sử dụng</Link>
+            <Link to="/privacy" style={{ color: 'var(--text-muted)', fontWeight: 600 }}>Bảo mật &amp; AI</Link>
+          </div>
+        </div>
 
         <div className="faq-layout">
           {/* Left Column */}

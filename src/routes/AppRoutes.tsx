@@ -9,6 +9,7 @@ import AuthPage from '../pages/AuthPage';
 import VerifyEmailPage from '../pages/VerifyEmailPage';
 import ResetPasswordPage from '../pages/ResetPasswordPage';
 import FaqPage from '../pages/FaqPage';
+import PoliciesPage from '../pages/PoliciesPage';
 import ContactPage from '../pages/ContactPage';
 import StudentDashboard from '../pages/StudentDashboard';
 import InstructorList from '../pages/InstructorList';
@@ -49,6 +50,9 @@ const AppRoutes: React.FC = () => {
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/faq" element={<FaqPage />} />
+      <Route path="/terms" element={<PoliciesPage activeCategory="terms" />} />
+      <Route path="/privacy" element={<PoliciesPage activeCategory="privacy" />} />
+      <Route path="/policies" element={<PoliciesPage activeCategory="policies" />} />
 
       <Route path="/contact" element={<ContactPage />} />
       <Route path="/instructors" element={<InstructorList />} />
