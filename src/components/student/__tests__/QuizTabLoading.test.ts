@@ -21,6 +21,7 @@ vi.mock('lucide-react', () => ({
   ChevronLeft: () => null,
   ChevronRight: () => null,
   Clock: () => null,
+  Search: () => null,
   Send: () => null,
   XCircle: () => null,
   Bot: () => null,

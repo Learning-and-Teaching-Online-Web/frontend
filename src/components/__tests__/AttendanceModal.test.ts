@@ -17,6 +17,7 @@ import type { ClassSession } from '../../data/mockStudentData';
 vi.mock('lucide-react', () => ({
   Check: () => null,
   Clock: () => null,
+  Search: () => null,
   UserCheck: () => null,
   X: () => null,
   User: () => null,

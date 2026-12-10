@@ -6,6 +6,7 @@ vi.mock('lucide-react', () => ({
   ChevronLeft: () => null,
   ChevronRight: () => null,
   Eye: () => null,
+  Search: () => null,
   Sparkles: () => null,
   Clock: () => null,
   ArrowLeft: () => null,
