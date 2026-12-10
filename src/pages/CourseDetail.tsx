@@ -2,7 +2,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Clock, Users, BookOpen, HelpCircle, Star, Award, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target, MessageSquare, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
+import {
+  courseApi,
+  mapBackendCourseToFrontend,
+  type StudentCourseScheduleAttendanceItem
+} from '../services/courseApi';
 import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
@@ -15,7 +19,9 @@ import {
 import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
 import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
 import {
+  getCompletedSessionAttendanceBadge,
   getCourseDetailPermissions,
+  getCourseScheduleStatusBadge,
   resolveCourseDetailTab,
   splitCourseComments,
   type CourseDetailTab
@@ -40,6 +46,9 @@ const CourseDetail: React.FC = () => {
   const [expandedSummaryLessonIds, setExpandedSummaryLessonIds] = useState<Record<string, boolean>>({});
   const [completedLessonIds, setCompletedLessonIds] = useState<string[]>([]);
   const [updatingProgressLessonId, setUpdatingProgressLessonId] = useState<string | null>(null);
+  const [myAttendances, setMyAttendances] = useState<
+    Record<string, StudentCourseScheduleAttendanceItem>
+  >({});
 
   const getEmbedUrl = (url: string) => {
     if (!url) return null;
@@ -311,6 +320,31 @@ const CourseDetail: React.FC = () => {
       document.getElementById('course-detail-tabs')?.scrollIntoView({ behavior: 'smooth' });
     });
   }, [courseId, tabParam, isLoading, course]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!courseId || course?.type !== 'online' || permissions.sidebarMode !== 'student_enrolled') {
+      setMyAttendances({});
+      return;
+    }
+
+    const fetchMyAttendance = async () => {
+      try {
+        const res = await courseApi.getMyAttendance(courseId);
+        if (isMounted && res?.success && res.data?.attendances) {
+          setMyAttendances(res.data.attendances);
+        }
+      } catch (err) {
+        console.error('Error fetching course student attendance:', err);
+      }
+    };
+
+    void fetchMyAttendance();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId, course?.type, permissions.sidebarMode]);
 
   const handleToggleFavoriteTutor = async () => {
     if (!isAuthenticated) {
@@ -830,16 +864,71 @@ const CourseDetail: React.FC = () => {
                       )}
                       {course.schedules && course.schedules.length > 0 ? (
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
-                          {course.schedules.map((sch: any, idx: number) => (
-                            <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
-                              <div style={{ fontWeight: 600, color: '#334155' }}>
-                                Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
+                          {course.schedules.map((sch: any, idx: number) => {
+                            const sessionBadge = getCourseScheduleStatusBadge(sch.status);
+                            const attendanceRecord = sch.schedule_id
+                              ? myAttendances[sch.schedule_id]
+                              : undefined;
+                            const attendanceBadge = getCompletedSessionAttendanceBadge({
+                              sessionStatus: sch.status,
+                              isStudentEnrolled: permissions.sidebarMode === 'student_enrolled',
+                              attendanceStatus: attendanceRecord?.status ?? null
+                            });
+
+                            return (
+                              <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '8px' }}>
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 600, color: '#334155' }}>
+                                      Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
+                                    </span>
+                                    <span
+                                      data-testid="schedule-session-status-badge"
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: sessionBadge.bg,
+                                        color: sessionBadge.color,
+                                        border: `1px solid ${sessionBadge.border}`,
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      {sessionBadge.label}
+                                    </span>
+                                  </div>
+                                  <div style={{ color: 'var(--primary)', marginTop: '4px', fontWeight: 500 }}>
+                                    {new Date(sch.start_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(sch.end_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                                  </div>
+                                </div>
+
+                                {attendanceBadge && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px dashed #e2e8f0' }}>
+                                    <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
+                                      Điểm danh:
+                                    </span>
+                                    <span
+                                      data-testid="schedule-attendance-badge"
+                                      className={attendanceBadge.className}
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: attendanceBadge.bg,
+                                        color: attendanceBadge.color,
+                                        border: `1px solid ${attendanceBadge.border}`,
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      {attendanceBadge.label}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
-                              <div style={{ color: 'var(--primary)', marginTop: '2px', fontWeight: 500 }}>
-                                {new Date(sch.start_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(sch.end_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       ) : (
                         <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>Gia sư sẽ bổ sung khung giờ học trực tuyến chi tiết trước ngày khai giảng.</p>

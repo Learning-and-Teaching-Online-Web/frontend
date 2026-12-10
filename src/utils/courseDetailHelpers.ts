@@ -1,4 +1,6 @@
 import { isVideoCourseType } from './courseType';
+import { getAttendanceBadgeInfo, type AttendanceBadgeInfo } from './attendanceHelpers';
+import type { AttendanceStatus } from '../services/classroomApi';
 
 export interface CourseCommentRecord {
   comment_id: string;
@@ -162,5 +164,64 @@ export function getCourseDetailPermissions(params: {
     reviewBlockedReason,
     sidebarMode
   };
+}
+
+export interface CourseScheduleStatusBadgeInfo {
+  label: string;
+  bg: string;
+  color: string;
+  border: string;
+}
+
+/**
+ * Nhãn trạng thái buổi học trong lịch trình khóa Online (Đã học / Sắp tới / Đang học / Đã hủy).
+ */
+export function getCourseScheduleStatusBadge(
+  status?: string | null
+): CourseScheduleStatusBadgeInfo {
+  switch ((status || '').toLowerCase()) {
+    case 'completed':
+      return {
+        label: 'Đã học',
+        bg: '#f1f5f9',
+        color: '#334155',
+        border: '#cbd5e1'
+      };
+    case 'ongoing':
+      return {
+        label: 'Đang học',
+        bg: '#fff7ed',
+        color: '#c2410c',
+        border: '#fdba74'
+      };
+    case 'cancelled':
+      return {
+        label: 'Đã hủy',
+        bg: '#fef2f2',
+        color: '#b91c1c',
+        border: '#fecaca'
+      };
+    default:
+      return {
+        label: 'Sắp tới',
+        bg: '#eff6ff',
+        color: '#1d4ed8',
+        border: '#bfdbfe'
+      };
+  }
+}
+
+/**
+ * Trả về nhãn điểm danh của học viên đã đăng ký đối với buổi học đã hoàn thành (completed).
+ */
+export function getCompletedSessionAttendanceBadge(params: {
+  sessionStatus?: string | null;
+  isStudentEnrolled: boolean;
+  attendanceStatus?: AttendanceStatus | null;
+}): AttendanceBadgeInfo | null {
+  if (!params.isStudentEnrolled) return null;
+  if ((params.sessionStatus || '').toLowerCase() !== 'completed') return null;
+  if (!params.attendanceStatus) return null;
+  return getAttendanceBadgeInfo(params.attendanceStatus);
 }
 

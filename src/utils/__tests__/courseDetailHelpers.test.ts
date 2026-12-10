@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   splitCourseComments,
   getCourseDetailPermissions,
-  resolveCourseDetailTab
+  resolveCourseDetailTab,
+  getCourseScheduleStatusBadge,
+  getCompletedSessionAttendanceBadge
 } from '../courseDetailHelpers';
 
 describe('courseDetailHelpers', () => {
@@ -109,6 +111,74 @@ describe('courseDetailHelpers', () => {
     expect(resolveCourseDetailTab('overview')).toBe('overview');
     expect(resolveCourseDetailTab('invalid-tab')).toBe('overview');
     expect(resolveCourseDetailTab(null)).toBe('overview');
+  });
+
+  it('getCourseScheduleStatusBadge trả về đúng nhãn Đã học / Sắp tới / Đang học / Đã hủy', () => {
+    expect(getCourseScheduleStatusBadge('completed').label).toBe('Đã học');
+    expect(getCourseScheduleStatusBadge('upcoming').label).toBe('Sắp tới');
+    expect(getCourseScheduleStatusBadge('scheduled').label).toBe('Sắp tới');
+    expect(getCourseScheduleStatusBadge('ongoing').label).toBe('Đang học');
+    expect(getCourseScheduleStatusBadge('cancelled').label).toBe('Đã hủy');
+    expect(getCourseScheduleStatusBadge(null).label).toBe('Sắp tới');
+  });
+
+  it('getCompletedSessionAttendanceBadge chỉ hiện trạng thái có mặt cho học viên đã đăng ký ở buổi completed', () => {
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'completed',
+        isStudentEnrolled: true,
+        attendanceStatus: 'present'
+      })?.label
+    ).toBe('Có mặt');
+
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'completed',
+        isStudentEnrolled: true,
+        attendanceStatus: 'late'
+      })?.label
+    ).toBe('Đi muộn');
+
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'completed',
+        isStudentEnrolled: true,
+        attendanceStatus: 'absent'
+      })?.label
+    ).toBe('Vắng');
+
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'completed',
+        isStudentEnrolled: true,
+        attendanceStatus: 'excused'
+      })?.label
+    ).toBe('Có phép');
+
+    // Chưa diễn ra hoặc chưa đăng ký hoặc chưa tải attendance -> ẩn badge điểm danh
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'upcoming',
+        isStudentEnrolled: true,
+        attendanceStatus: 'present'
+      })
+    ).toBeNull();
+
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'completed',
+        isStudentEnrolled: false,
+        attendanceStatus: 'present'
+      })
+    ).toBeNull();
+
+    expect(
+      getCompletedSessionAttendanceBadge({
+        sessionStatus: 'completed',
+        isStudentEnrolled: true,
+        attendanceStatus: null
+      })
+    ).toBeNull();
   });
 });
 
