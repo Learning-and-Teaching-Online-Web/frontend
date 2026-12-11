@@ -106,6 +106,24 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
 
         <h3>{displayName}</h3>
         <p>{profile.email}</p>
+        {profile.student_code && (
+          <div
+            style={{
+              marginTop: '6px',
+              display: 'inline-block',
+              padding: '3px 10px',
+              borderRadius: '999px',
+              fontSize: '12px',
+              fontWeight: 700,
+              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+              backgroundColor: '#eef2ff',
+              color: '#3730a3',
+              border: '1px solid #c7d2fe',
+            }}
+          >
+            {`Mã HV: ${profile.student_code}`}
+          </div>
+        )}
       </div>
 
       <ul className="sidebar-menu">
