@@ -1,8 +1,8 @@
 import axiosClient from './axiosClient';
 import type {
   AdminPoliciesConfigData,
-  PolicySettingsConfig,
   PublicPoliciesData,
+  UpdatePoliciesPayload,
   UpdatePoliciesResultData,
 } from '../types/policy.types';
 
@@ -107,7 +107,7 @@ export const adminApi = {
   },
 
   updatePoliciesConfig: async (
-    payload: Partial<PolicySettingsConfig>,
+    payload: UpdatePoliciesPayload,
   ): Promise<{ success: boolean; message?: string; data: UpdatePoliciesResultData }> => {
     const response = await axiosClient.put('/admin/policies', payload);
     return response.data;

@@ -11,6 +11,7 @@ import {
   FALLBACK_POLICY_SECTIONS,
   calculatePolicyPreviews,
   resolvePolicyPlaceholders,
+  validatePolicyContent,
   validatePolicySettings,
 } from '../policyHelpers';
 
@@ -65,6 +66,23 @@ describe('PolicyManagement [FE-POL-01]', () => {
     expect(html).toContain('/terms — Điều khoản sử dụng');
     expect(html).toContain('/privacy — Bảo mật &amp; AI');
     expect(html).toContain('Thêm câu hỏi FAQ');
+    expect(html).toContain('data-testid="btn-save-policy-content"');
+    expect(html).toContain('Lưu nội dung &amp; FAQ');
+    expect(html).toContain('Khôi phục văn bản mặc định');
+  });
+
+  it('Test Case 1c: validatePolicyContent báo lỗi khi để trống tiêu đề/nội dung section hoặc câu hỏi/trả lời FAQ', () => {
+    const valid = validatePolicyContent(FALLBACK_POLICY_SECTIONS, FALLBACK_POLICY_FAQS);
+    expect(valid.isValid).toBe(true);
+    expect(valid.errorMessages).toHaveLength(0);
+
+    const invalid = validatePolicyContent(
+      [{ id: 'buy_online_video', title: '   ', content: 'Hợp lệ' }],
+      [{ id: 'faq-1', question: 'Hỏi?', answer: '   ' }],
+    );
+    expect(invalid.isValid).toBe(false);
+    expect(invalid.sectionErrors.buy_online_video?.title).toContain('không được để trống');
+    expect(invalid.faqErrors[0]?.answer).toContain('không được để trống');
   });
 
   it('Test Case 2: validatePolicySettings báo lỗi khi % hoặc giờ/ngày ngoài khoảng hợp lệ', () => {

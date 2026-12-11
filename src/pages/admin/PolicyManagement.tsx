@@ -36,6 +36,7 @@ import {
   getSectionRouteGroup,
   getSectionRouteLabel,
   resolvePolicyPlaceholders,
+  validatePolicyContent,
   validatePolicySettings,
   type PolicySectionRouteGroup,
   type PolicyTabKey,
@@ -50,10 +51,13 @@ export interface PolicyManagementContentProps {
   initialVersion?: string;
   initialUpdatedAt?: string | null;
   initialSections?: PolicySectionItem[];
+  initialDefaultSections?: PolicySectionItem[];
   initialFaqs?: PolicyFaqItem[];
+  initialDefaultFaqs?: PolicyFaqItem[];
   loading?: boolean;
   saving?: boolean;
   onSaveSettings?: (settings: PolicySettingsConfig) => Promise<void> | void;
+  onSaveContent?: (payload: { sections: PolicySectionItem[]; faqs: PolicyFaqItem[] }) => Promise<void> | void;
   onReload?: () => Promise<void> | void;
 }
 
@@ -65,10 +69,13 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
   initialVersion = 'default',
   initialUpdatedAt = null,
   initialSections = FALLBACK_POLICY_SECTIONS,
+  initialDefaultSections = FALLBACK_POLICY_SECTIONS,
   initialFaqs = FALLBACK_POLICY_FAQS,
+  initialDefaultFaqs = FALLBACK_POLICY_FAQS,
   loading = false,
   saving = false,
   onSaveSettings,
+  onSaveContent,
   onReload,
 }) => {
   const [activeTab, setActiveTab] = useState<PolicyTabKey>(initialTab);
@@ -85,10 +92,12 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<PolicySettingKey, string>>>({});
   const [samplePrice, setSamplePrice] = useState<number>(1_000_000);
 
-  // Tab 2 state (live preview & draft editor synced with public policies)
+  // Tab 2 state (editable templates persisted via POLICY_SECTIONS_JSON & POLICY_FAQS_JSON)
   const [sectionFilter, setSectionFilter] = useState<PolicySectionRouteGroup>('all');
   const [sections, setSections] = useState<PolicySectionItem[]>(initialSections);
   const [faqs, setFaqs] = useState<PolicyFaqItem[]>(initialFaqs);
+  const [sectionErrors, setSectionErrors] = useState<Record<string, { title?: string; content?: string }>>({});
+  const [faqErrors, setFaqErrors] = useState<Record<number, { question?: string; answer?: string }>>({});
 
   useEffect(() => {
     setFormSettings(initialSettings);
@@ -106,10 +115,12 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
 
   useEffect(() => {
     setSections(initialSections);
+    setSectionErrors({});
   }, [initialSections]);
 
   useEffect(() => {
     setFaqs(initialFaqs);
+    setFaqErrors({});
   }, [initialFaqs]);
 
   const previews = useMemo(
@@ -122,11 +133,20 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
     return sections.filter((sec) => getSectionRouteGroup(sec.id) === sectionFilter);
   }, [sections, sectionFilter]);
 
-  const isDirty = useMemo(() => {
+  const isParamsDirty = useMemo(() => {
     return (Object.keys(initialSettings) as PolicySettingKey[]).some(
       (key) => formSettings[key] !== initialSettings[key],
     );
   }, [formSettings, initialSettings]);
+
+  const isContentDirty = useMemo(() => {
+    return (
+      JSON.stringify(sections) !== JSON.stringify(initialSections) ||
+      JSON.stringify(faqs) !== JSON.stringify(initialFaqs)
+    );
+  }, [sections, initialSections, faqs, initialFaqs]);
+
+  const isDirty = isParamsDirty || isContentDirty;
 
   const handleNumberChange = (key: PolicySettingKey, rawValue: string) => {
     setRawInputs((prev) => ({ ...prev, [key]: rawValue }));
@@ -181,31 +201,63 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
   };
 
   const handleSectionChange = (id: string, field: 'title' | 'content', value: string) => {
-    setSections((prev) =>
-      prev.map((sec) => (sec.id === id ? { ...sec, [field]: value } : sec)),
-    );
+    const nextSections = sections.map((sec) => (sec.id === id ? { ...sec, [field]: value } : sec));
+    setSections(nextSections);
+    const validation = validatePolicyContent(nextSections, faqs);
+    setSectionErrors(validation.sectionErrors);
   };
 
   const handleFaqChange = (index: number, field: 'question' | 'answer', value: string) => {
-    setFaqs((prev) =>
-      prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)),
-    );
+    const nextFaqs = faqs.map((item, i) => (i === index ? { ...item, [field]: value } : item));
+    setFaqs(nextFaqs);
+    const validation = validatePolicyContent(sections, nextFaqs);
+    setFaqErrors(validation.faqErrors);
   };
 
   const handleAddFaq = () => {
-    setFaqs((prev) => [
-      ...prev,
+    const nextFaqs = [
+      ...faqs,
       {
-        id: `faq-draft-${Date.now()}`,
+        id: `faq-custom-${Date.now()}`,
         question: 'Câu hỏi mới về chính sách khóa học?',
         answer:
           'Nền tảng áp dụng phí dịch vụ [PLATFORM_FEE_PERCENT]% và thời hạn hoàn tiền Offline [REFUND_WINDOW_DAYS] ngày.',
       },
-    ]);
+    ];
+    setFaqs(nextFaqs);
+    const validation = validatePolicyContent(sections, nextFaqs);
+    setFaqErrors(validation.faqErrors);
   };
 
   const handleRemoveFaq = (index: number) => {
-    setFaqs((prev) => prev.filter((_, i) => i !== index));
+    const nextFaqs = faqs.filter((_, i) => i !== index);
+    setFaqs(nextFaqs);
+    const validation = validatePolicyContent(sections, nextFaqs);
+    setFaqErrors(validation.faqErrors);
+  };
+
+  const handleResetDefaultContent = () => {
+    setSections(initialDefaultSections.map((item) => ({ ...item })));
+    setFaqs(initialDefaultFaqs.map((item) => ({ ...item })));
+    setSectionErrors({});
+    setFaqErrors({});
+    toast.info('Đã khôi phục nội dung & FAQ mặc định vào biểu mẫu. Nhấn "Lưu nội dung & FAQ" để lưu DB.');
+  };
+
+  const handleSubmitContent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validation = validatePolicyContent(sections, faqs);
+    setSectionErrors(validation.sectionErrors);
+    setFaqErrors(validation.faqErrors);
+
+    if (!validation.isValid) {
+      toast.error(validation.errorMessages[0] || 'Vui lòng điền đầy đủ tiêu đề và nội dung.');
+      return;
+    }
+
+    if (onSaveContent) {
+      await onSaveContent({ sections, faqs });
+    }
   };
 
   const formattedUpdatedAt = initialUpdatedAt
@@ -503,17 +555,15 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
           </div>
         </form>
       ) : (
-        <div>
+        <form onSubmit={handleSubmitContent} noValidate>
           <div className="policy-info-banner">
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
               <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
               <div>
-                <strong>Đồng bộ văn bản & Placeholder theo dữ liệu Backend hiện tại:</strong>{' '}
-                Backend (<code>GET /api/policies</code>) hiện tự động sinh <strong>{sections.length} mục chính sách</strong> và{' '}
-                <strong>{faqs.length} câu hỏi FAQ</strong> trực tiếp từ 8 tham số ở Tab 1 để đảm bảo trang công khai và
-                Chatbox AI luôn khớp số liệu tuyệt đối. Bạn có thể lọc xem theo trang (<code>/terms</code>, <code>/privacy</code>,{' '}
-                <code>/policies</code>) và thử nghiệm chỉnh sửa văn bản/FAQ với các placeholder bên dưới; phần lưu xuống DB
-                hiện áp dụng cho 8 tham số ở Tab 1 qua <code>PUT /api/admin/policies</code>.
+                <strong>Chỉnh sửa &amp; Lưu đồng bộ Điều khoản, Chính sách &amp; FAQ:</strong>{' '}
+                Mọi chỉnh sửa bên dưới được lưu trực tiếp vào <code>system_configs</code> (<code>POLICY_SECTIONS_JSON</code> &amp;{' '}
+                <code>POLICY_FAQS_JSON</code>), tự động cập nhật ra <code>/policies</code>, <code>/terms</code>,{' '}
+                <code>/privacy</code>, <code>/faq</code> và lên lịch đồng bộ lại Chatbox AI. Nên giữ các placeholder để số liệu không bị lệch khi đổi Tab 1.
               </div>
             </div>
           </div>
@@ -567,6 +617,7 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
             <div className="policy-section-list">
               {filteredSections.map((section) => {
                 const routeGroup = getSectionRouteGroup(section.id);
+                const err = sectionErrors[section.id];
                 return (
                   <div className="policy-content-item" key={section.id}>
                     <div
@@ -585,22 +636,25 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
                     <div className="policy-content-grid">
                       <div>
                         <label className="policy-field-label" style={{ display: 'block', marginBottom: 6 }}>
-                          Tiêu đề & Nội dung (hỗ trợ placeholder)
+                          Tiêu đề &amp; Nội dung (hỗ trợ placeholder)
                         </label>
                         <input
                           type="text"
                           className="policy-text-input"
-                          style={{ marginBottom: 8 }}
+                          style={{ marginBottom: 8, ...(err?.title ? { borderColor: '#dc2626' } : {}) }}
                           value={section.title}
                           onChange={(e) => handleSectionChange(section.id, 'title', e.target.value)}
                         />
+                        {err?.title && <p className="policy-field-error" style={{ marginBottom: 6 }}>{err.title}</p>}
                         <textarea
                           className="policy-textarea"
+                          style={err?.content ? { borderColor: '#dc2626' } : undefined}
                           value={section.content}
                           onChange={(e) =>
                             handleSectionChange(section.id, 'content', e.target.value)
                           }
                         />
+                        {err?.content && <p className="policy-field-error" style={{ marginTop: 4 }}>{err.content}</p>}
                       </div>
 
                       <div>
@@ -647,7 +701,9 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
             </div>
 
             <div className="policy-faq-list">
-              {faqs.map((faq, idx) => (
+              {faqs.map((faq, idx) => {
+                const err = faqErrors[idx];
+                return (
                 <div className="policy-content-item" key={faq.id ?? `faq-${idx}`}>
                   <div
                     style={{
@@ -671,20 +727,23 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
                   <div className="policy-content-grid">
                     <div>
                       <label className="policy-field-label" style={{ display: 'block', marginBottom: 6 }}>
-                        Câu hỏi & Trả lời mẫu
+                        Câu hỏi &amp; Trả lời mẫu
                       </label>
                       <input
                         type="text"
                         className="policy-text-input"
-                        style={{ marginBottom: 8 }}
+                        style={{ marginBottom: 8, ...(err?.question ? { borderColor: '#dc2626' } : {}) }}
                         value={faq.question}
                         onChange={(e) => handleFaqChange(idx, 'question', e.target.value)}
                       />
+                      {err?.question && <p className="policy-field-error" style={{ marginBottom: 6 }}>{err.question}</p>}
                       <textarea
                         className="policy-textarea"
+                        style={err?.answer ? { borderColor: '#dc2626' } : undefined}
                         value={faq.answer}
                         onChange={(e) => handleFaqChange(idx, 'answer', e.target.value)}
                       />
+                      {err?.answer && <p className="policy-field-error" style={{ marginTop: 4 }}>{err.answer}</p>}
                     </div>
 
                     <div>
@@ -700,10 +759,37 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
-        </div>
+
+          {/* Action Bar cho Tab 2 */}
+          <div className="policy-actions-bar">
+            <button
+              type="button"
+              className="admin-btn secondary"
+              onClick={handleResetDefaultContent}
+              disabled={saving}
+              data-testid="btn-reset-policy-content"
+            >
+              <RotateCcw size={15} />
+              <span>Khôi phục văn bản mặc định</span>
+            </button>
+
+            <div className="policy-actions-right">
+              <button
+                type="submit"
+                className="admin-btn primary"
+                disabled={saving}
+                data-testid="btn-save-policy-content"
+              >
+                <Save size={15} />
+                <span>{saving ? 'Đang lưu...' : 'Lưu nội dung & FAQ'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
       )}
     </div>
   );
@@ -718,40 +804,35 @@ const PolicyManagement: React.FC = () => {
   const [version, setVersion] = useState<string>('default');
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [sections, setSections] = useState<PolicySectionItem[]>(FALLBACK_POLICY_SECTIONS);
+  const [defaultSections, setDefaultSections] = useState<PolicySectionItem[]>(FALLBACK_POLICY_SECTIONS);
   const [faqs, setFaqs] = useState<PolicyFaqItem[]>(FALLBACK_POLICY_FAQS);
+  const [defaultFaqs, setDefaultFaqs] = useState<PolicyFaqItem[]>(FALLBACK_POLICY_FAQS);
 
   const loadPolicies = useCallback(async () => {
     setLoading(true);
     try {
-      const [adminRes, publicRes] = await Promise.allSettled([
-        adminApi.getPoliciesConfig(),
-        adminApi.getPublicPolicies(),
-      ]);
-
-      if (adminRes.status === 'fulfilled' && adminRes.value?.success && adminRes.value.data) {
-        const data = adminRes.value.data;
+      const adminRes = await adminApi.getPoliciesConfig();
+      if (adminRes?.success && adminRes.data) {
+        const data = adminRes.data;
         setSettings(data.settings);
         setDefaults(data.defaults);
         setConstraints(data.constraints);
         setVersion(data.version);
         setUpdatedAt(data.updated_at);
+        if (Array.isArray(data.sections) && data.sections.length > 0) {
+          setSections(data.sections);
+        }
+        if (Array.isArray(data.default_sections) && data.default_sections.length > 0) {
+          setDefaultSections(data.default_sections);
+        }
+        if (Array.isArray(data.faqs)) {
+          setFaqs(data.faqs);
+        }
+        if (Array.isArray(data.default_faqs)) {
+          setDefaultFaqs(data.default_faqs);
+        }
       } else {
         toast.error('Không thể tải cấu hình chính sách từ máy chủ, đang hiển thị mặc định.');
-      }
-
-      if (publicRes.status === 'fulfilled' && publicRes.value?.success && publicRes.value.data) {
-        if (Array.isArray(publicRes.value.data.sections) && publicRes.value.data.sections.length > 0) {
-          setSections(publicRes.value.data.sections);
-        }
-        if (Array.isArray(publicRes.value.data.faqs) && publicRes.value.data.faqs.length > 0) {
-          setFaqs(
-            publicRes.value.data.faqs.map((faq, idx) => ({
-              id: faq.id ?? `faq-live-${idx}`,
-              question: faq.question,
-              answer: faq.answer,
-            })),
-          );
-        }
       }
     } catch {
       toast.error('Lỗi kết nối máy chủ khi tải cấu hình chính sách.');
@@ -776,21 +857,6 @@ const PolicyManagement: React.FC = () => {
           res.message ||
             'Cập nhật chính sách hệ thống thành công (đã lên lịch đồng bộ Chatbox AI).',
         );
-        try {
-          const publicRes = await adminApi.getPublicPolicies();
-          if (publicRes?.success && publicRes.data) {
-            setSections(publicRes.data.sections);
-            setFaqs(
-              publicRes.data.faqs.map((faq, idx) => ({
-                id: faq.id ?? `faq-live-${idx}`,
-                question: faq.question,
-                answer: faq.answer,
-              })),
-            );
-          }
-        } catch {
-          // Bỏ qua nếu reload preview public tạm lỗi sau khi đã lưu DB thành công
-        }
       } else {
         toast.error('Cập nhật chính sách thất bại.');
       }
@@ -798,6 +864,46 @@ const PolicyManagement: React.FC = () => {
       const errMessage =
         (error as { response?: { data?: { error?: string } } })?.response?.data?.error ||
         'Không thể cập nhật chính sách hệ thống.';
+      toast.error(errMessage);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveContent = async (payload: {
+    sections: PolicySectionItem[];
+    faqs: PolicyFaqItem[];
+  }) => {
+    setSaving(true);
+    try {
+      const res = await adminApi.updatePoliciesConfig({
+        sections: payload.sections,
+        faqs: payload.faqs,
+      });
+      if (res?.success && res.data) {
+        if (Array.isArray(res.data.sections)) {
+          setSections(res.data.sections);
+        } else {
+          setSections(payload.sections);
+        }
+        if (Array.isArray(res.data.faqs)) {
+          setFaqs(res.data.faqs);
+        } else {
+          setFaqs(payload.faqs);
+        }
+        setVersion(res.data.version);
+        setUpdatedAt(res.data.updated_at);
+        toast.success(
+          res.message ||
+            'Đã lưu nội dung Điều khoản, Chính sách & FAQ (tự động đồng bộ Chatbox AI).',
+        );
+      } else {
+        toast.error('Lưu nội dung chính sách thất bại.');
+      }
+    } catch (error: unknown) {
+      const errMessage =
+        (error as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+        'Không thể lưu nội dung Điều khoản, Chính sách & FAQ.';
       toast.error(errMessage);
     } finally {
       setSaving(false);
@@ -813,10 +919,13 @@ const PolicyManagement: React.FC = () => {
         initialVersion={version}
         initialUpdatedAt={updatedAt}
         initialSections={sections}
+        initialDefaultSections={defaultSections}
         initialFaqs={faqs}
+        initialDefaultFaqs={defaultFaqs}
         loading={loading}
         saving={saving}
         onSaveSettings={handleSaveSettings}
+        onSaveContent={handleSaveContent}
         onReload={loadPolicies}
       />
     </AdminLayout>

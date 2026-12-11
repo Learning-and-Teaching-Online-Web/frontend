@@ -313,12 +313,21 @@ export const POLICY_PLACEHOLDER_TOKENS = [
   '[ESCROW_DEADLINE_HOURS]',
   '[REFUND_WINDOW_DAYS]',
   '[STUDENT_FAULT_PENALTY_PERCENT]',
+  '[STUDENT_REFUND_PERCENT]',
   '[TUTOR_FAULT_PENALTY_PERCENT]',
+  '[TUTOR_REFUND_PERCENT]',
   '[ONLINE_LATE_GRACE_MINUTES]',
+  '[ONLINE_VIDEO_REFUND_NOTE]',
 ] as const;
 
 export function resolvePolicyPlaceholders(text: string, settings: PolicySettingsConfig): string {
   const tutorShare = Math.round((100 - settings.platform_fee_percent) * 100) / 100;
+  const studentRefund = Math.round((100 - settings.student_fault_penalty_percent) * 100) / 100;
+  const tutorRefund = Math.round((100 - settings.tutor_fault_penalty_percent) * 100) / 100;
+  const onlineRefundNote = settings.allow_online_video_refund
+    ? 'Khóa Online và Video được hỗ trợ xem xét hoàn tiền theo quy định hiện hành trên hệ thống.'
+    : 'Hiện chưa có chức năng hoàn tiền sau khi đã thanh toán khóa Online hoặc Video.';
+
   const replacements: Record<string, string> = {
     '[PLATFORM_FEE_PERCENT]': String(settings.platform_fee_percent),
     '[TUTOR_SHARE_PERCENT]': String(tutorShare),
@@ -326,14 +335,75 @@ export function resolvePolicyPlaceholders(text: string, settings: PolicySettings
     '[ESCROW_DEADLINE_HOURS]': String(settings.escrow_payment_deadline_hours),
     '[REFUND_WINDOW_DAYS]': String(settings.refund_window_days),
     '[STUDENT_FAULT_PENALTY_PERCENT]': String(settings.student_fault_penalty_percent),
+    '[STUDENT_REFUND_PERCENT]': String(studentRefund),
     '[TUTOR_FAULT_PENALTY_PERCENT]': String(settings.tutor_fault_penalty_percent),
+    '[TUTOR_REFUND_PERCENT]': String(tutorRefund),
     '[ONLINE_LATE_GRACE_MINUTES]': String(settings.attendance_late_grace_minutes),
+    '[ONLINE_VIDEO_REFUND_NOTE]': onlineRefundNote,
   };
 
   return Object.entries(replacements).reduce(
     (acc, [token, val]) => acc.split(token).join(val),
     text,
   );
+}
+
+export interface PolicyContentValidationResult {
+  isValid: boolean;
+  sectionErrors: Record<string, { title?: string; content?: string }>;
+  faqErrors: Record<number, { question?: string; answer?: string }>;
+  errorMessages: string[];
+}
+
+export function validatePolicyContent(
+  sections: PolicySectionItem[],
+  faqs: PolicyFaqItem[],
+): PolicyContentValidationResult {
+  const sectionErrors: Record<string, { title?: string; content?: string }> = {};
+  const faqErrors: Record<number, { question?: string; answer?: string }> = {};
+  const errorMessages: string[] = [];
+
+  if (!Array.isArray(sections) || sections.length === 0) {
+    errorMessages.push('Cần có ít nhất 1 mục điều khoản / chính sách.');
+  } else {
+    for (const section of sections) {
+      const err: { title?: string; content?: string } = {};
+      if (!section.title.trim()) {
+        err.title = `Tiêu đề mục "${section.id}" không được để trống.`;
+        errorMessages.push(err.title);
+      }
+      if (!section.content.trim()) {
+        err.content = `Nội dung mục "${section.id}" không được để trống.`;
+        errorMessages.push(err.content);
+      }
+      if (err.title || err.content) {
+        sectionErrors[section.id] = err;
+      }
+    }
+  }
+
+  for (let i = 0; i < faqs.length; i += 1) {
+    const faq = faqs[i];
+    const err: { question?: string; answer?: string } = {};
+    if (!faq.question.trim()) {
+      err.question = `Câu hỏi FAQ #${i + 1} không được để trống.`;
+      errorMessages.push(err.question);
+    }
+    if (!faq.answer.trim()) {
+      err.answer = `Câu trả lời FAQ #${i + 1} không được để trống.`;
+      errorMessages.push(err.answer);
+    }
+    if (err.question || err.answer) {
+      faqErrors[i] = err;
+    }
+  }
+
+  return {
+    isValid: errorMessages.length === 0,
+    sectionErrors,
+    faqErrors,
+    errorMessages,
+  };
 }
 
 export function getSectionRouteGroup(sectionId: string): Exclude<PolicySectionRouteGroup, 'all'> {
