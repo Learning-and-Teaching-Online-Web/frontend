@@ -25,12 +25,23 @@ export interface AdminPoliciesConfigData {
   settings: PolicySettingsConfig;
   defaults: PolicySettingsConfig;
   constraints: PolicyConstraintsMap;
+  sections?: PolicySectionItem[];
+  default_sections?: PolicySectionItem[];
+  faqs?: PolicyFaqItem[];
+  default_faqs?: PolicyFaqItem[];
   version: string;
   updated_at: string | null;
 }
 
+export interface UpdatePoliciesPayload extends Partial<PolicySettingsConfig> {
+  sections?: PolicySectionItem[];
+  faqs?: PolicyFaqItem[];
+}
+
 export interface UpdatePoliciesResultData {
   settings: PolicySettingsConfig;
+  sections?: PolicySectionItem[];
+  faqs?: PolicyFaqItem[];
   version: string;
   updated_at: string;
   reindex: 'scheduled';
