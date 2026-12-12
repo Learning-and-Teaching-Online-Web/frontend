@@ -1,5 +1,6 @@
 export interface StudentProfile {
   student_id: string;
+  student_code?: string | null;
   fullName: string;
   email: string;
   phone: string;
@@ -17,7 +18,7 @@ export interface StudentProfile {
 export interface EnrolledCourse {
   course_id: string;
   booking_id?: string;
-  type?: 'online' | 'offline';
+  type?: 'online' | 'video' | 'offline';
   title: string;
   subject: string;
   instructor: string;
@@ -28,6 +29,7 @@ export interface EnrolledCourse {
   nextSessionTime?: string;
   bookingStatus?: string;
   paymentStatus?: string;
+  courseStatus?: string;
   isReviewed?: boolean;
   attendanceStatus?: 'present' | 'late' | 'absent' | 'excused';
   attendanceFirstJoinedAt?: string | null;
@@ -40,7 +42,7 @@ export interface ClassSession {
   schedule_id?: string;
   booking_id?: string;
   course_id?: string;
-  type?: 'online' | 'offline';
+  type?: 'online' | 'video' | 'offline';
   courseTitle: string;
   sessionTitle?: string;
   tutorName: string;
@@ -52,6 +54,7 @@ export interface ClassSession {
   roomId?: string;
   bookingStatus?: string;
   paymentStatus?: string;
+  courseStatus?: string;
   isReviewed?: boolean;
   attendanceStatus?: 'present' | 'late' | 'absent' | 'excused';
   attendanceFirstJoinedAt?: string | null;
@@ -83,6 +86,7 @@ export interface FavoriteTutor {
 // Default student profile structure
 export const initialStudentProfile: StudentProfile = {
   student_id: "",
+  student_code: null,
   fullName: "",
   email: "",
   phone: "",

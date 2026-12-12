@@ -676,6 +676,27 @@
   color: var(--text-dark);
 }
 
+.modal-card--fixed-header {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.modal-card--fixed-header > .modal-header {
+  padding: 20px 24px 16px;
+  margin-bottom: 0;
+  flex-shrink: 0;
+  background: white;
+}
+
+.modal-scroll-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 24px 24px;
+}
+
 @keyframes modalScale {
   from { transform: scale(0.95); opacity: 0; }
   to { transform: scale(1); opacity: 1; }

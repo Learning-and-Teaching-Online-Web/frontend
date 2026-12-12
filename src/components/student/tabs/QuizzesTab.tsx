@@ -1,6 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { Award, Eye, Plus, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ChevronLeft, ChevronRight, Eye, Search, Sparkles, X } from 'lucide-react';
 import { toast } from 'react-toastify';
+import { DEFAULT_QUIZ_PAGE_SIZE, paginateItems } from '../../../utils/pagination';
+import {
+  countQuizAttemptResults,
+  extractUniqueCourseTitles,
+  filterQuizAttempts,
+  type QuizResultFilter
+} from '../../../utils/studentTabFilters';
 import type { EnrolledCourse, QuizAttempt } from '../../../data/mockStudentData';
 import {
   GenerateQuizModal,
@@ -29,7 +36,6 @@ export interface QuizPrefillContext {
 
 export interface QuizzesTabProps {
   quizAttempts: QuizAttempt[];
-  handleSimulateQuiz: (quizTitle: string, courseTitle: string) => void;
   formatDate: (isoString: string) => string;
   isLoading?: boolean;
   enrolledCourses?: EnrolledCourse[];
@@ -88,7 +94,6 @@ export function getQuizGenerateButtonState(isLoading: boolean): QuizGenerateButt
 
 export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   quizAttempts,
-  handleSimulateQuiz,
   formatDate,
   isLoading = false,
   enrolledCourses = [],
@@ -110,6 +115,49 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   const [resultModalOpen, setResultModalOpen] = useState<boolean>(false);
   const [resultModalData, setResultModalData] = useState<QuizResultData | null>(null);
   const [isLoadingResultDetail, setIsLoadingResultDetail] = useState<boolean>(false);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [resultFilter, setResultFilter] = useState<QuizResultFilter>('all');
+  const [selectedCourse, setSelectedCourse] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const courseOptions = useMemo(() => extractUniqueCourseTitles(quizAttempts), [quizAttempts]);
+  const resultCounts = useMemo(
+    () => countQuizAttemptResults(quizAttempts, selectedCourse),
+    [quizAttempts, selectedCourse]
+  );
+  const filteredAttempts = useMemo(
+    () =>
+      filterQuizAttempts(quizAttempts, {
+        resultFilter,
+        courseTitle: selectedCourse,
+        searchQuery
+      }),
+    [quizAttempts, resultFilter, selectedCourse, searchQuery]
+  );
+
+  const pagination = paginateItems(filteredAttempts, currentPage, DEFAULT_QUIZ_PAGE_SIZE);
+
+  const handleResultFilterChange = (nextFilter: QuizResultFilter): void => {
+    setResultFilter(nextFilter);
+    setCurrentPage(1);
+  };
+
+  const handleCourseFilterChange = (nextCourse: string): void => {
+    setSelectedCourse(nextCourse);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string): void => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleResetFilters = (): void => {
+    setResultFilter('all');
+    setSelectedCourse('all');
+    setSearchQuery('');
+    setCurrentPage(1);
+  };
 
   useEffect(() => {
     if (prefillQuiz?.lessonId || prefillQuiz?.topic || prefillQuiz?.courseId) {
@@ -206,6 +254,7 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
           `Nộp bài thành công! Điểm số: ${enriched.score}/${enriched.total_points}`
         );
         await onRefreshAttempts?.();
+        setCurrentPage(1);
       } else {
         toast.error(response.error || 'Không thể nộp bài kiểm tra.');
       }
@@ -259,6 +308,67 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Lưu trữ kết quả đánh giá năng lực của học viên</span>
       </div>
 
+      {quizAttempts.length > 0 && (
+        <div className="student-filter-toolbar" data-testid="student-quiz-filters">
+          <div className="student-filter-pills">
+            {[
+              { key: 'all' as const, label: `Tất cả (${resultCounts.all})` },
+              { key: 'passed' as const, label: `Đạt (${resultCounts.passed})` },
+              { key: 'failed' as const, label: `Không đạt (${resultCounts.failed})` }
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                data-testid={`quiz-filter-${tab.key}`}
+                className={`student-filter-pill ${resultFilter === tab.key ? 'active' : ''}`}
+                onClick={() => handleResultFilterChange(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="student-filter-controls">
+            <div className="student-search-box">
+              <Search size={15} className="student-search-icon" />
+              <input
+                type="text"
+                className="student-search-input"
+                data-testid="quiz-search-input"
+                placeholder="Tìm theo tên bài trắc nghiệm hoặc khóa học..."
+                value={searchQuery}
+                onChange={(e) => handleSearchChange(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="student-search-clear"
+                  onClick={() => handleSearchChange('')}
+                >
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+
+            <select
+              className="student-course-select"
+              aria-label="Lọc theo khóa học"
+              data-testid="quiz-course-select"
+              value={selectedCourse}
+              onChange={(e) => handleCourseFilterChange(e.target.value)}
+            >
+              <option value="all">{`Tất cả khóa học (${courseOptions.length})`}</option>
+              {courseOptions.map((courseTitle) => (
+                <option key={courseTitle} value={courseTitle}>
+                  {courseTitle}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+
       {/* Table of quiz attempts */}
       <div style={{ overflowX: 'auto' }}>
         <table className="quiz-list-table">
@@ -273,7 +383,7 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
             </tr>
           </thead>
           <tbody>
-            {quizAttempts.map(attempt => (
+            {pagination.items.map(attempt => (
               <tr key={attempt.attempt_id}>
                 <td style={{ fontWeight: 600, color: 'var(--text-dark)' }}>{attempt.quizTitle}</td>
                 <td>{attempt.courseTitle}</td>
@@ -301,9 +411,75 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
                 <td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>Chưa thực hiện bài kiểm tra nào.</td>
               </tr>
             )}
+            {quizAttempts.length > 0 && filteredAttempts.length === 0 && (
+              <tr>
+                <td colSpan={6} style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-muted)' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                    <span>Không tìm thấy kết quả phù hợp với bộ lọc hiện tại.</span>
+                    <button
+                      type="button"
+                      className="student-filter-reset-btn"
+                      data-testid="btn-reset-quiz-filters"
+                      onClick={handleResetFilters}
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+
+      {pagination.totalItems > 0 && (
+        <div className="quiz-pagination-bar">
+          <span className="quiz-pagination-summary">
+            Hiển thị {pagination.startIndex}-{pagination.endIndex} trong tổng số {pagination.totalItems} kết quả
+          </span>
+          {pagination.totalPages > 1 && (
+            <nav
+              className="pagination quiz-pagination-controls"
+              aria-label="Phân trang kết quả trắc nghiệm"
+              data-testid="quiz-attempts-pagination"
+            >
+              <button
+                type="button"
+                className="pagination-btn"
+                aria-label="Trang trước"
+                disabled={pagination.currentPage <= 1}
+                onClick={() => setCurrentPage(Math.max(1, pagination.currentPage - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              {Array.from({ length: pagination.totalPages }, (_, index) => {
+                const pageNumber = index + 1;
+                const isActive = pagination.currentPage === pageNumber;
+                return (
+                  <button
+                    key={pageNumber}
+                    type="button"
+                    className={`pagination-btn ${isActive ? 'active' : ''}`}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => setCurrentPage(pageNumber)}
+                  >
+                    {pageNumber}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="pagination-btn"
+                aria-label="Trang sau"
+                disabled={pagination.currentPage >= pagination.totalPages}
+                onClick={() => setCurrentPage(Math.min(pagination.totalPages, pagination.currentPage + 1))}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </nav>
+          )}
+        </div>
+      )}
 
       {/* Action area: AI Quiz Generator [FE-D08] */}
       <div className="ai-quiz-generator-card" data-testid="ai-quiz-section">
@@ -337,31 +513,6 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
           )}
           <span>{buttonState.label}</span>
         </button>
-      </div>
-
-      {/* Action area: Simulate taking a new quiz */}
-      <div style={{ marginTop: '20px', padding: '24px', backgroundColor: 'var(--bg-light)', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
-        <h3 style={{ fontSize: '16px', color: 'var(--text-dark)', marginBottom: '8px' }}>
-          <Award size={18} style={{ verticalAlign: 'middle', marginRight: '8px', color: 'var(--primary)' }} />
-          Kiểm tra thử nghiệm năng lực (Mock Exam)
-        </h3>
-        <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-          Nhấp vào bên dưới để làm thử một bài trắc nghiệm nhanh ngẫu nhiên. Hệ thống sẽ tự động chấm điểm và ghi nhận vào lịch sử học tập của bạn.
-        </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
-          <button 
-            className="btn-meeting-link"
-            onClick={() => handleSimulateQuiz("Đánh giá nâng cao Woo Commerce", "Building Modern E-Commerce Sites with WooCommerce")}
-          >
-            <Plus size={16} /> Làm trắc nghiệm WooCommerce
-          </button>
-          <button 
-            className="btn-meeting-link"
-            onClick={() => handleSimulateQuiz("Kiểm tra bố cục trang và LearnPress", "Create An LMS Website With LearnPress")}
-          >
-            <Plus size={16} /> Làm trắc nghiệm LearnPress
-          </button>
-        </div>
       </div>
 
       <GenerateQuizModal

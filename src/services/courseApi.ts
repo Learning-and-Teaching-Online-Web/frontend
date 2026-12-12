@@ -1,10 +1,60 @@
 import axiosClient from './axiosClient';
+import type { AttendanceStatus } from './classroomApi';
 import type {
   CourseLessonItem,
   LessonSummaryApiResponse,
   LessonSummaryDetailData,
   UpdateLessonSummaryRequest
 } from '../types/lessonSummary.types';
+
+export interface StudentCourseScheduleAttendanceItem {
+  schedule_id: string;
+  status: AttendanceStatus;
+  first_joined_at: string | null;
+  last_left_at: string | null;
+  total_duration_seconds: number;
+  is_manual_override: boolean;
+  note: string | null;
+}
+
+export interface StudentCourseAttendanceResponse {
+  success: boolean;
+  data?: {
+    course_id: string;
+    attendances: Record<string, StudentCourseScheduleAttendanceItem>;
+  };
+  error?: string;
+}
+
+export interface LessonProgressDetail {
+  lesson_id: string;
+  watched_seconds: number;
+  video_duration_seconds: number;
+  video_progress_percent: number;
+  video_qualified: boolean;
+  quiz_passed: boolean;
+  passed_attempt_id?: string | null;
+  is_completed: boolean;
+  completed_at?: string | null;
+}
+
+export interface CourseProgressData {
+  completed_lesson_ids: string[];
+  total_lessons: number;
+  completed_lessons: number;
+  progress: number;
+  lesson_progress_map?: Record<string, LessonProgressDetail>;
+}
+
+export interface SharedLessonQuizSummary {
+  quiz_id: string;
+  lesson_id: string;
+  title: string;
+  passing_score: number | null;
+  question_count: number;
+  generated_by_ai: boolean;
+  created_at: string;
+}
 
 export interface LessonUpsertPayload {
   title?: string;
@@ -71,7 +121,10 @@ export const mapBackendCourseToFrontend = (beCourse: any) => {
       title: lesson.title,
       description: lesson.description || '',
       type: 'video',
-      url: lesson.video_url || '',
+      url: lesson.video_url || null,
+      approval_status: lesson.approval_status || 'approved',
+      rejection_reason: lesson.rejection_reason || null,
+      reviewed_at: lesson.reviewed_at || null,
       summary_status: lesson.summary_status || 'none',
       has_ai_summary: Boolean(lesson.has_ai_summary),
       summary_error: lesson.summary_error || null,
@@ -221,6 +274,44 @@ export const courseApi = {
 
   deleteComment: async (commentId: string) => {
     const response = await axiosClient.delete(`/courses/comments/${commentId}`);
+    return response.data;
+  },
+
+  // Student lesson progress (80% video watch + quiz pass)
+  getProgress: async (
+    courseId: string
+  ): Promise<{ success: boolean; data?: CourseProgressData; error?: string }> => {
+    const response = await axiosClient.get(`/courses/${courseId}/progress`);
+    return response.data;
+  },
+
+  reportWatchProgress: async (
+    courseId: string,
+    lessonId: string,
+    payload: { watched_seconds: number; duration_seconds: number }
+  ): Promise<{
+    success: boolean;
+    data?: CourseProgressData & { lesson_progress?: LessonProgressDetail };
+    error?: string;
+  }> => {
+    const response = await axiosClient.post(
+      `/courses/${courseId}/lessons/${lessonId}/watch-progress`,
+      payload
+    );
+    return response.data;
+  },
+
+  getCourseLessonQuizzes: async (
+    courseId: string
+  ): Promise<{ success: boolean; data?: Record<string, SharedLessonQuizSummary>; error?: string }> => {
+    const response = await axiosClient.get(`/courses/${courseId}/lesson-quizzes`);
+    return response.data;
+  },
+
+  getMyAttendance: async (courseId: string): Promise<StudentCourseAttendanceResponse> => {
+    const response = await axiosClient.get<StudentCourseAttendanceResponse>(
+      `/courses/${courseId}/my-attendance`
+    );
     return response.data;
   }
 };

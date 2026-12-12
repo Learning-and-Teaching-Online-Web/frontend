@@ -87,11 +87,14 @@ describe('LessonSummaryQuizFlow [FE-SUM-02]', () => {
         lessonTitle: 'Bài 1: Đạo hàm cơ bản',
         summaryDetail: SAMPLE_SUMMARY_DETAIL,
         onPracticeQuiz: vi.fn(),
+        onClose: vi.fn(),
         defaultShowTranscript: true
       })
     );
 
     expect(html).toContain('Tóm tắt buổi học từ AI');
+    expect(html).toContain('data-testid="btn-close-lesson-summary"');
+    expect(html).toContain('Thu gọn tóm tắt AI');
     expect(html).toContain('Bài giảng hướng dẫn định nghĩa đạo hàm');
     expect(html).toContain('Đạo hàm tại điểm x0 là giới hạn tỉ số số gia');
     expect(html).toContain('12:30');
@@ -106,7 +109,6 @@ describe('LessonSummaryQuizFlow [FE-SUM-02]', () => {
     const html = renderToString(
       React.createElement(QuizzesTab, {
         quizAttempts: [],
-        handleSimulateQuiz: vi.fn(),
         formatDate: (s: string) => s,
         enrolledCourses: [
           {
@@ -130,6 +132,8 @@ describe('LessonSummaryQuizFlow [FE-SUM-02]', () => {
 
     expect(html).toContain('data-testid="lesson-quiz-context-banner"');
     expect(html).toContain('Tóm tắt AI');
+    expect(html).not.toContain('Mock Exam');
+    expect(html).not.toContain('WooCommerce');
     expect(html).toContain('Bài 1: Đạo hàm cơ bản');
     expect(html).toContain('Toán 12 Toàn Tập');
     expect(html).toContain('data-testid="btn-start-generate-quiz"');

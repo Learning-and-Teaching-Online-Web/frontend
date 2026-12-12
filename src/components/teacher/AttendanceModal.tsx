@@ -1,83 +1,27 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Clock, UserCheck, X } from 'lucide-react';
 import type {
   AttendanceStatus,
   SessionAttendanceOverview,
   StudentAttendanceDetailItem
 } from '../../services/classroomApi';
+import {
+  filterStudentsByAttendanceQuery,
+  formatAttendanceClock,
+  formatStudyDuration,
+  getAttendanceBadgeInfo,
+  type AttendanceBadgeInfo
+} from '../../utils/attendanceHelpers';
+import { StudentCodeBadge } from './StudentCodeBadge';
 
-export interface AttendanceBadgeInfo {
-  label: string;
-  className: string;
-  bg: string;
-  color: string;
-  border: string;
-}
+export {
+  formatAttendanceClock,
+  formatStudyDuration,
+  getAttendanceBadgeInfo,
+  type AttendanceBadgeInfo
+};
 
-/**
- * Ánh xạ trạng thái điểm danh sang nhãn tiếng Việt và màu sắc hiển thị [FE-ATT-02].
- */
-export function getAttendanceBadgeInfo(status: AttendanceStatus): AttendanceBadgeInfo {
-  switch (status) {
-    case 'present':
-      return {
-        label: 'Có mặt',
-        className: 'attendance-badge attendance-present',
-        bg: '#dcfce7',
-        color: '#15803d',
-        border: '#86efac'
-      };
-    case 'late':
-      return {
-        label: 'Đi muộn',
-        className: 'attendance-badge attendance-late',
-        bg: '#fef3c7',
-        color: '#b45309',
-        border: '#fcd34d'
-      };
-    case 'absent':
-      return {
-        label: 'Vắng',
-        className: 'attendance-badge attendance-absent',
-        bg: '#fee2e2',
-        color: '#b91c1c',
-        border: '#fca5a5'
-      };
-    case 'excused':
-      return {
-        label: 'Có phép',
-        className: 'attendance-badge attendance-excused',
-        bg: '#dbeafe',
-        color: '#1d4ed8',
-        border: '#93c5fd'
-      };
-  }
-}
-
-/**
- * Quy đổi tổng số giây học thực tế sang chuỗi phút/giây dễ đọc.
- */
-export function formatStudyDuration(totalSeconds: number): string {
-  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
-    return '0 phút';
-  }
-  const roundedMinutes = Math.round(totalSeconds / 60);
-  if (roundedMinutes > 0) {
-    return `${roundedMinutes} phút`;
-  }
-  return `${Math.floor(totalSeconds)} giây`;
-}
-
-export function formatAttendanceClock(isoString: string | null | undefined): string {
-  if (!isoString) return '--:--';
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return '--:--';
-  return date.toLocaleTimeString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  });
-}
+export type AttendanceModalMode = 'combined' | 'logs' | 'edit';
 
 interface DraftRowState {
   status: AttendanceStatus;
@@ -89,6 +33,7 @@ export interface AttendanceModalProps {
   onClose: () => void;
   overview: SessionAttendanceOverview | null;
   isLoading?: boolean;
+  mode?: AttendanceModalMode;
   onSaveStudentStatus?: (
     scheduleId: string,
     studentId: string,
@@ -97,19 +42,65 @@ export interface AttendanceModalProps {
   ) => Promise<void>;
 }
 
+function getModalTitle(mode: AttendanceModalMode, courseTitle?: string): string {
+  if (mode === 'logs') {
+    return courseTitle ? `Log vào/ra lớp: ${courseTitle}` : 'Log giờ vào/ra buổi học';
+  }
+  if (mode === 'edit') {
+    return courseTitle ? `Chỉnh sửa điểm danh: ${courseTitle}` : 'Chỉnh sửa điểm danh';
+  }
+  return courseTitle ? `Điểm danh: ${courseTitle}` : 'Điểm danh buổi học';
+}
+
+function renderStatusBadge(status: AttendanceStatus) {
+  const badge = getAttendanceBadgeInfo(status);
+  return (
+    <span
+      className={badge.className}
+      data-testid={`attendance-badge-${status}`}
+      style={{
+        display: 'inline-block',
+        padding: '4px 10px',
+        borderRadius: '999px',
+        fontSize: '12px',
+        fontWeight: 600,
+        backgroundColor: badge.bg,
+        color: badge.color,
+        border: `1px solid ${badge.border}`
+      }}
+    >
+      {badge.label}
+    </span>
+  );
+}
+
 export const AttendanceModal: React.FC<AttendanceModalProps> = ({
   isOpen,
   onClose,
   overview,
   isLoading = false,
+  mode = 'combined',
   onSaveStudentStatus
 }) => {
   const [drafts, setDrafts] = useState<Record<string, DraftRowState>>({});
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  useEffect(() => {
+    setDrafts({});
+    setSearchQuery('');
+  }, [overview?.schedule_id, mode]);
+
+  const students: StudentAttendanceDetailItem[] = useMemo(
+    () => overview?.students ?? [],
+    [overview?.students]
+  );
+  const filteredStudents = useMemo(
+    () => filterStudentsByAttendanceQuery(students, searchQuery),
+    [students, searchQuery]
+  );
 
   if (!isOpen) return null;
-
-  const students: StudentAttendanceDetailItem[] = overview?.students ?? [];
 
   const getDraft = (student: StudentAttendanceDetailItem): DraftRowState => {
     return (
@@ -150,9 +141,16 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
     }
   };
 
+  const modalTestId =
+    mode === 'logs'
+      ? 'attendance-logs-modal'
+      : mode === 'edit'
+        ? 'attendance-edit-modal'
+        : 'attendance-modal';
+
   return (
     <div
-      data-testid="attendance-modal"
+      data-testid={modalTestId}
       style={{
         position: 'fixed',
         top: 0,
@@ -189,7 +187,8 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
             justifyContent: 'space-between',
             alignItems: 'flex-start',
             padding: '20px 24px',
-            borderBottom: '1px solid #e2e8f0'
+            borderBottom: '1px solid #e2e8f0',
+            flexShrink: 0
           }}
         >
           <div>
@@ -204,7 +203,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
               }}
             >
               <UserCheck size={20} color="#2563eb" />
-              <span>{overview ? `Điểm danh: ${overview.course_title}` : 'Điểm danh buổi học'}</span>
+              <span>{getModalTitle(mode, overview?.course_title)}</span>
             </h3>
             {overview && (
               <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
@@ -260,8 +259,211 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
               Chưa có học viên nào đăng ký hợp lệ cho buổi học này.
             </div>
           ) : (
+            <div>
+              {/* Tìm kiếm nhanh theo Tên hoặc Mã HV */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  marginBottom: '14px'
+                }}
+              >
+                <div
+                  style={{
+                    position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    flex: '1 1 280px',
+                    maxWidth: '420px'
+                  }}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#64748b"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    style={{ position: 'absolute', left: '12px', pointerEvents: 'none' }}
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    data-testid="attendance-search-input"
+                    placeholder="Tìm nhanh theo Tên hoặc Mã HV (VD: HV123456)..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 32px 8px 34px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '13px',
+                      color: '#0f172a',
+                      backgroundColor: '#ffffff',
+                      outline: 'none'
+                    }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                      style={{
+                        position: 'absolute',
+                        right: '8px',
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#64748b',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        padding: '2px'
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>
+                  {`Hiển thị ${filteredStudents.length}/${students.length} học viên`}
+                </span>
+              </div>
+
+              {filteredStudents.length === 0 ? (
+                <div
+                  data-testid="attendance-search-empty"
+                  style={{
+                    textAlign: 'center',
+                    padding: '32px 16px',
+                    color: '#64748b',
+                    fontSize: '13px',
+                    backgroundColor: '#f8fafc',
+                    borderRadius: '12px',
+                    border: '1px dashed #cbd5e1'
+                  }}
+                >
+                  {`Không tìm thấy học viên nào khớp với "${searchQuery.trim()}".`}
+                </div>
+              ) : mode === 'logs' ? (
+            <div data-testid="attendance-logs-view" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {filteredStudents.map((student) => (
+                <div
+                  key={student.student_id}
+                  data-testid={`attendance-log-card-${student.student_id}`}
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    border: '1px solid #e2e8f0',
+                    backgroundColor: '#f8fafc'
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      marginBottom: '10px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '14px', color: '#0f172a' }}>
+                        {student.student_name}
+                      </strong>
+                      <StudentCodeBadge
+                        studentCode={student.student_code}
+                        studentId={student.student_id}
+                      />
+                      {student.is_manual_override && (
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            color: '#4f46e5',
+                            backgroundColor: '#eef2ff',
+                            padding: '2px 7px',
+                            borderRadius: '4px'
+                          }}
+                        >
+                          Gia sư đã duyệt tay
+                        </span>
+                      )}
+                    </div>
+                    {renderStatusBadge(student.status)}
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: '16px',
+                      fontSize: '13px',
+                      color: '#334155',
+                      marginBottom: '10px'
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <Clock size={14} color="#64748b" />
+                      {`Vào đầu: ${formatAttendanceClock(student.first_joined_at)} • Ra cuối: ${formatAttendanceClock(student.last_left_at)}`}
+                    </span>
+                    <span>{`Tổng thời lượng: ${formatStudyDuration(student.total_duration_seconds)}`}</span>
+                    <span>{`Số lần vào lớp: ${student.join_count}`}</span>
+                  </div>
+
+                  {student.note && (
+                    <div style={{ fontSize: '12px', color: '#475569', marginBottom: '10px' }}>
+                      {`Lý do / Ghi chú: ${student.note}`}
+                    </div>
+                  )}
+
+                  {student.access_logs.length > 0 ? (
+                    <div
+                      style={{
+                        backgroundColor: '#ffffff',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                        padding: '10px 12px'
+                      }}
+                    >
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
+                        Chi tiết từng lần vào/ra phòng học:
+                      </div>
+                      <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        {student.access_logs.map((log, index) => (
+                          <li key={`${student.student_id}-log-${index}`}>
+                            {`Lần ${index + 1}: Vào ${formatAttendanceClock(log.joined_at)} - Ra ${log.left_at ? formatAttendanceClock(log.left_at) : 'Chưa ghi nhận rời'} (${formatStudyDuration(log.duration_seconds)})`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                      Chưa ghi nhận lượt vào phòng học nào.
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
             <div style={{ overflowX: 'auto' }}>
+              {mode === 'edit' && (
+                <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#64748b' }}>
+                  Cập nhật trạng thái điểm danh và lý do cho từng học viên (giữ nguyên toàn bộ log giờ vào/ra thực tế).
+                </p>
+              )}
               <table
+                data-testid={mode === 'edit' ? 'attendance-edit-view' : 'attendance-combined-view'}
                 style={{
                   width: '100%',
                   borderCollapse: 'collapse',
@@ -272,15 +474,14 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                 <thead>
                   <tr style={{ backgroundColor: '#f8fafc', color: '#334155', borderBottom: '1px solid #e2e8f0' }}>
                     <th style={{ padding: '12px' }}>Học viên</th>
-                    <th style={{ padding: '12px' }}>Giờ vào / Ra</th>
+                    {mode === 'combined' && <th style={{ padding: '12px' }}>Giờ vào / Ra</th>}
                     <th style={{ padding: '12px' }}>Thời lượng</th>
                     <th style={{ padding: '12px' }}>Trạng thái</th>
-                    <th style={{ padding: '12px' }}>Duyệt / Ghi chú</th>
+                    <th style={{ padding: '12px' }}>{mode === 'edit' ? 'Trạng thái mới & Lý do' : 'Duyệt / Ghi chú'}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {students.map((student) => {
-                    const badge = getAttendanceBadgeInfo(student.status);
+                  {filteredStudents.map((student) => {
                     const draft = getDraft(student);
                     const isSaving = savingStudentId === student.student_id;
 
@@ -291,13 +492,20 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                         style={{ borderBottom: '1px solid #f1f5f9' }}
                       >
                         <td style={{ padding: '12px', fontWeight: 600, color: '#0f172a' }}>
-                          <div>{student.student_name}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <span>{student.student_name}</span>
+                            <StudentCodeBadge
+                              studentCode={student.student_code}
+                              studentId={student.student_id}
+                            />
+                          </div>
                           {student.is_manual_override && (
                             <span
                               style={{
                                 display: 'inline-block',
                                 marginTop: '4px',
                                 fontSize: '11px',
+                                fontWeight: 600,
                                 color: '#4f46e5',
                                 backgroundColor: '#eef2ff',
                                 padding: '2px 6px',
@@ -309,45 +517,38 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                           )}
                         </td>
 
-                        <td style={{ padding: '12px', color: '#475569' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <Clock size={13} color="#64748b" />
-                            <span>
-                              {`${formatAttendanceClock(student.first_joined_at)} - ${formatAttendanceClock(student.last_left_at)}`}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
-                            {`Số lần vào lớp: ${student.join_count}`}
-                          </div>
-                        </td>
+                        {mode === 'combined' && (
+                          <td style={{ padding: '12px', color: '#475569' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <Clock size={13} color="#64748b" />
+                              <span>
+                                {`${formatAttendanceClock(student.first_joined_at)} - ${formatAttendanceClock(student.last_left_at)}`}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>
+                              {`Số lần vào lớp: ${student.join_count}`}
+                            </div>
+                          </td>
+                        )}
 
                         <td style={{ padding: '12px', fontWeight: 600, color: '#0f172a' }}>
-                          {formatStudyDuration(student.total_duration_seconds)}
+                          <div>{formatStudyDuration(student.total_duration_seconds)}</div>
+                          {mode === 'edit' && (
+                            <div style={{ fontSize: '11px', fontWeight: 400, color: '#64748b', marginTop: '2px' }}>
+                              {`Vào lớp: ${student.join_count} lần`}
+                            </div>
+                          )}
                         </td>
 
                         <td style={{ padding: '12px' }}>
-                          <span
-                            className={badge.className}
-                            data-testid={`attendance-badge-${student.status}`}
-                            style={{
-                              display: 'inline-block',
-                              padding: '4px 10px',
-                              borderRadius: '999px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              backgroundColor: badge.bg,
-                              color: badge.color,
-                              border: `1px solid ${badge.border}`
-                            }}
-                          >
-                            {badge.label}
-                          </span>
+                          {renderStatusBadge(student.status)}
                         </td>
 
                         <td style={{ padding: '12px' }}>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
                             <select
                               value={draft.status}
+                              data-testid={`select-status-${student.student_id}`}
                               onChange={(e) =>
                                 updateDraft(student, {
                                   status: e.target.value as AttendanceStatus
@@ -370,14 +571,15 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                             <input
                               type="text"
                               value={draft.note}
-                              placeholder="Ghi chú..."
+                              data-testid={`input-note-${student.student_id}`}
+                              placeholder={mode === 'edit' ? 'Nhập lý do...' : 'Ghi chú...'}
                               onChange={(e) => updateDraft(student, { note: e.target.value })}
                               style={{
                                 padding: '6px 8px',
                                 borderRadius: '8px',
                                 border: '1px solid #cbd5e1',
                                 fontSize: '12px',
-                                width: '130px'
+                                width: mode === 'edit' ? '180px' : '130px'
                               }}
                             />
 
@@ -385,6 +587,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                               <button
                                 type="button"
                                 disabled={isSaving}
+                                data-testid={`btn-save-attendance-${student.student_id}`}
                                 onClick={() => void handleSave(student)}
                                 style={{
                                   display: 'inline-flex',
@@ -413,6 +616,8 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
                 </tbody>
               </table>
             </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -422,7 +627,8 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
             padding: '14px 24px',
             borderTop: '1px solid #e2e8f0',
             display: 'flex',
-            justifyContent: 'flex-end'
+            justifyContent: 'flex-end',
+            flexShrink: 0
           }}
         >
           <button

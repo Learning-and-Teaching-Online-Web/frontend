@@ -14,6 +14,7 @@ export const authApi = {
     gender?: string;
     dateOfBirth?: string;
     role?: 'student' | 'tutor';
+    agreed_terms?: boolean;
   }) => {
     const response = await axiosClient.post('/auth/signup', data);
     return response.data;

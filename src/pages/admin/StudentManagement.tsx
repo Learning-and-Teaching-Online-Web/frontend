@@ -1,20 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import { StudentCodeBadge } from '../../components/teacher/StudentCodeBadge';
 import { adminApi } from '../../services/adminApi';
 import { Search, UserCheck, UserX, Eye, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { formatGradeLevel } from '../../utils/formatters';
 
-interface StudentItem {
+export interface StudentItem {
   user_id: string;
   email: string;
   full_name: string;
   phone: string | null;
   avatar_url: string | null;
+  student_code?: string | null;
   role: 'student' | 'tutor' | 'admin';
   status: 'active' | 'suspended' | 'deleted';
   created_at: string;
   student_profile?: {
+    student_code?: string | null;
     grade_level?: string | null;
     learning_goals?: string | null;
     preferred_subjects?: any;
@@ -23,81 +26,58 @@ interface StudentItem {
   } | null;
 }
 
-const StudentManagement: React.FC = () => {
-  const [students, setStudents] = useState<StudentItem[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [limit] = useState(10);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [selectedStudent, setSelectedStudent] = useState<StudentItem | null>(null);
+function getStudentCodeValue(student: StudentItem): string | null {
+  return student.student_code ?? student.student_profile?.student_code ?? null;
+}
 
-  const fetchStudents = async () => {
-    setLoading(true);
-    try {
-      const response = await adminApi.getUsers({
-        search: search || undefined,
-        role: 'student',
-        status: status || undefined,
-        page,
-        limit
-      });
-      if (response.success) {
-        setStudents(response.users);
-        setTotal(response.total);
-      } else {
-        toast.error(response.error || 'Lấy danh sách học viên thất bại.');
-      }
-    } catch (error: any) {
-      toast.error('Lỗi khi tải danh sách học viên.');
-    } finally {
-      setLoading(false);
-    }
-  };
+export interface StudentManagementContentProps {
+  students: StudentItem[];
+  total: number;
+  loading: boolean;
+  page: number;
+  limit: number;
+  search: string;
+  status: string;
+  selectedStudent: StudentItem | null;
+  onSearchChange: (val: string) => void;
+  onStatusChange: (val: string) => void;
+  onPageChange: (nextPage: number) => void;
+  onSearchSubmit: (e: React.FormEvent) => void;
+  onSelectStudent: (student: StudentItem | null) => void;
+  onToggleStatus: (student: StudentItem) => void;
+}
 
-  useEffect(() => {
-    fetchStudents();
-  }, [page, status]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPage(1);
-    fetchStudents();
-  };
-
-  const handleToggleStatus = async (student: StudentItem) => {
-    const newStatus = student.status === 'active' ? 'suspended' : 'active';
-    try {
-      const response = await adminApi.updateUserStatus(student.user_id, newStatus);
-      if (response.success) {
-        toast.success(`Cập nhật trạng thái tài khoản ${student.full_name} thành công!`);
-        if (selectedStudent?.user_id === student.user_id) {
-          setSelectedStudent({ ...selectedStudent, status: newStatus });
-        }
-        fetchStudents();
-      } else {
-        toast.error(response.error || 'Lỗi cập nhật trạng thái.');
-      }
-    } catch (error: any) {
-      toast.error('Lỗi kết nối máy chủ.');
-    }
-  };
-
+export const StudentManagementContent: React.FC<StudentManagementContentProps> = ({
+  students,
+  total,
+  loading,
+  page,
+  limit,
+  search,
+  status,
+  selectedStudent,
+  onSearchChange,
+  onStatusChange,
+  onPageChange,
+  onSearchSubmit,
+  onSelectStudent,
+  onToggleStatus,
+}) => {
   const totalPages = Math.ceil(total / limit);
 
   return (
-    <AdminLayout title="Quản lý tài khoản Học viên">
+    <>
       <div className="admin-card">
         {/* Filters Bar */}
-        <form onSubmit={handleSearchSubmit} className="admin-filters-bar">
+        <form onSubmit={onSearchSubmit} className="admin-filters-bar">
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
             <input
               type="text"
-              placeholder="Tìm kiếm Học viên theo Tên hoặc Email..."
+              placeholder="Tìm kiếm Học viên theo Mã HV (HVxxxxxx), Tên hoặc Email..."
               className="admin-search-input"
+              style={{ minWidth: '320px' }}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => onSearchChange(e.target.value)}
             />
             <button type="submit" style={{ position: 'absolute', right: '12px', background: 'none', border: 'none', color: 'var(--admin-text-muted)', cursor: 'pointer' }}>
               <Search size={18} />
@@ -107,7 +87,7 @@ const StudentManagement: React.FC = () => {
           <select
             className="admin-select-filter"
             value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+            onChange={(e) => onStatusChange(e.target.value)}
           >
             <option value="">Tất cả trạng thái</option>
             <option value="active">Hoạt động</option>
@@ -123,6 +103,7 @@ const StudentManagement: React.FC = () => {
             <table className="admin-table">
               <thead>
                 <tr>
+                  <th>Mã HV</th>
                   <th>Họ và tên</th>
                   <th>Email</th>
                   <th>Số điện thoại</th>
@@ -135,6 +116,12 @@ const StudentManagement: React.FC = () => {
                 {students && students.length > 0 ? (
                   students.map((student) => (
                     <tr key={student.user_id}>
+                      <td>
+                        <StudentCodeBadge
+                          studentCode={getStudentCodeValue(student)}
+                          studentId={student.user_id}
+                        />
+                      </td>
                       <td style={{ fontWeight: 600 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                           <img
@@ -158,7 +145,7 @@ const StudentManagement: React.FC = () => {
                       <td>
                         <div className="admin-actions-cell" style={{ justifyContent: 'flex-end', gap: '8px' }}>
                           <button
-                            onClick={() => setSelectedStudent(student)}
+                            onClick={() => onSelectStudent(student)}
                             className="admin-btn sm secondary"
                             title="Xem chi tiết học viên"
                             style={{ minWidth: '72px', justifyContent: 'center' }}
@@ -168,7 +155,7 @@ const StudentManagement: React.FC = () => {
                           </button>
 
                           <button
-                            onClick={() => handleToggleStatus(student)}
+                            onClick={() => onToggleStatus(student)}
                             className={`admin-btn sm ${student.status === 'active' ? 'danger' : 'success'}`}
                             title={student.status === 'active' ? 'Khóa tài khoản học viên' : 'Mở khóa tài khoản'}
                             style={{ minWidth: '85px', justifyContent: 'center' }}
@@ -182,7 +169,7 @@ const StudentManagement: React.FC = () => {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: 'center', color: 'var(--admin-text-muted)', padding: '30px' }}>
+                    <td colSpan={7} style={{ textAlign: 'center', color: 'var(--admin-text-muted)', padding: '30px' }}>
                       Không tìm thấy học viên nào phù hợp.
                     </td>
                   </tr>
@@ -196,7 +183,7 @@ const StudentManagement: React.FC = () => {
         {totalPages > 1 && (
           <div className="admin-pagination">
             <button
-              onClick={() => setPage(p => Math.max(p - 1, 1))}
+              onClick={() => onPageChange(Math.max(page - 1, 1))}
               disabled={page === 1}
               className="admin-page-btn"
             >
@@ -206,7 +193,7 @@ const StudentManagement: React.FC = () => {
               Trang {page} / {totalPages} (Tổng số {total} học viên)
             </span>
             <button
-              onClick={() => setPage(p => Math.min(p + 1, totalPages))}
+              onClick={() => onPageChange(Math.min(page + 1, totalPages))}
               disabled={page === totalPages}
               className="admin-page-btn"
             >
@@ -222,7 +209,7 @@ const StudentManagement: React.FC = () => {
           <div className="modal-card" style={{ maxWidth: '600px', background: '#fff', borderRadius: '16px', padding: '24px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
               <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>Hồ sơ chi tiết Học viên</h3>
-              <button onClick={() => setSelectedStudent(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
+              <button onClick={() => onSelectStudent(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
                 <X size={20} />
               </button>
             </div>
@@ -234,14 +221,21 @@ const StudentManagement: React.FC = () => {
                 style={{ width: '70px', height: '70px', borderRadius: '50%', objectFit: 'cover', border: '3px solid #6366f1' }}
               />
               <div>
-                <h4 style={{ margin: '0 0 4px 0', fontSize: '18px', color: '#0f172a' }}>{selectedStudent.full_name || selectedStudent.email?.split('@')[0] || 'Người dùng'}</h4>
-                <span className={`admin-badge ${selectedStudent.status === 'active' ? 'success' : 'danger'}`}>
-                  {selectedStudent.status === 'active' ? 'Tài khoản Hoạt động' : 'Tài khoản Đang khóa'}
-                </span>
+                <h4 style={{ margin: '0 0 6px 0', fontSize: '18px', color: '#0f172a' }}>{selectedStudent.full_name || selectedStudent.email?.split('@')[0] || 'Người dùng'}</h4>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span className={`admin-badge ${selectedStudent.status === 'active' ? 'success' : 'danger'}`}>
+                    {selectedStudent.status === 'active' ? 'Tài khoản Hoạt động' : 'Tài khoản Đang khóa'}
+                  </span>
+                  <StudentCodeBadge studentCode={getStudentCodeValue(selectedStudent)} />
+                </div>
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
+              <div>
+                <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Mã học viên</span>
+                <strong style={{ fontSize: '14px', color: '#3730a3' }}>{getStudentCodeValue(selectedStudent) || 'Chưa cấp mã'}</strong>
+              </div>
               <div>
                 <span style={{ fontSize: '12px', color: '#64748b', display: 'block' }}>Email liên hệ</span>
                 <strong style={{ fontSize: '14px', color: '#0f172a' }}>{selectedStudent.email}</strong>
@@ -287,16 +281,115 @@ const StudentManagement: React.FC = () => {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '12px', borderTop: '1px solid #e2e8f0' }}>
               <button
-                onClick={() => handleToggleStatus(selectedStudent)}
+                onClick={() => onToggleStatus(selectedStudent)}
                 className={`admin-btn sm ${selectedStudent.status === 'active' ? 'danger' : 'success'}`}
               >
                 {selectedStudent.status === 'active' ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
               </button>
-              <button onClick={() => setSelectedStudent(null)} className="admin-btn sm secondary">Đóng</button>
+              <button onClick={() => onSelectStudent(null)} className="admin-btn sm secondary">Đóng</button>
             </div>
           </div>
         </div>
       )}
+    </>
+  );
+};
+
+const StudentManagement: React.FC = () => {
+  const [students, setStudents] = useState<StudentItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [limit] = useState(10);
+  const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
+  const [selectedStudent, setSelectedStudent] = useState<StudentItem | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadStudents = async () => {
+      setLoading(true);
+      try {
+        const response = await adminApi.getUsers({
+          search: appliedSearch || undefined,
+          role: 'student',
+          status: status || undefined,
+          page,
+          limit
+        });
+        if (!cancelled) {
+          if (response.success) {
+            setStudents(response.users);
+            setTotal(response.total);
+          } else {
+            toast.error(response.error || 'Lấy danh sách học viên thất bại.');
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          toast.error('Lỗi khi tải danh sách học viên.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    void loadStudents();
+    return () => {
+      cancelled = true;
+    };
+  }, [page, status, appliedSearch, limit, reloadTick]);
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPage(1);
+    setAppliedSearch(search);
+    setReloadTick((t) => t + 1);
+  };
+
+  const handleToggleStatus = async (student: StudentItem) => {
+    const newStatus = student.status === 'active' ? 'suspended' : 'active';
+    try {
+      const response = await adminApi.updateUserStatus(student.user_id, newStatus);
+      if (response.success) {
+        toast.success(`Cập nhật trạng thái tài khoản ${student.full_name} thành công!`);
+        if (selectedStudent?.user_id === student.user_id) {
+          setSelectedStudent({ ...selectedStudent, status: newStatus });
+        }
+        setReloadTick((t) => t + 1);
+      } else {
+        toast.error(response.error || 'Lỗi cập nhật trạng thái.');
+      }
+    } catch {
+      toast.error('Lỗi kết nối máy chủ.');
+    }
+  };
+
+  return (
+    <AdminLayout title="Quản lý tài khoản Học viên">
+      <StudentManagementContent
+        students={students}
+        total={total}
+        loading={loading}
+        page={page}
+        limit={limit}
+        search={search}
+        status={status}
+        selectedStudent={selectedStudent}
+        onSearchChange={setSearch}
+        onStatusChange={(val) => {
+          setStatus(val);
+          setPage(1);
+        }}
+        onPageChange={setPage}
+        onSearchSubmit={handleSearchSubmit}
+        onSelectStudent={setSelectedStudent}
+        onToggleStatus={handleToggleStatus}
+      />
     </AdminLayout>
   );
 };

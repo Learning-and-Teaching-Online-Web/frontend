@@ -7,13 +7,16 @@ import {
   UserCheck,
   Calendar,
   Clock,
+  Edit3,
+  History,
   MapPin,
   Video,
   Filter,
   Sparkles
 } from 'lucide-react';
 import { Pagination } from '../../Pagination';
-import { AttendanceModal } from '../AttendanceModal';
+import { AttendanceModal, type AttendanceModalMode } from '../AttendanceModal';
+import { getTeacherScheduleAttendanceActions } from '../../../utils/attendanceHelpers';
 import {
   classroomApi,
   type AttendanceStatus,
@@ -104,11 +107,16 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [attendanceModalOpen, setAttendanceModalOpen] = useState<boolean>(false);
+  const [attendanceModalMode, setAttendanceModalMode] = useState<AttendanceModalMode>('combined');
   const [attendanceOverview, setAttendanceOverview] = useState<SessionAttendanceOverview | null>(null);
   const [attendanceLoading, setAttendanceLoading] = useState<boolean>(false);
   const ITEMS_PER_PAGE = 6;
 
-  const handleOpenAttendanceModal = async (scheduleId: string): Promise<void> => {
+  const handleOpenAttendanceModal = async (
+    scheduleId: string,
+    mode: AttendanceModalMode = 'combined'
+  ): Promise<void> => {
+    setAttendanceModalMode(mode);
     setAttendanceModalOpen(true);
     setAttendanceLoading(true);
     setAttendanceOverview(null);
@@ -258,6 +266,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
 
     const badge = getStatusBadge(session.status);
     const isJoinable = badge.group === 'upcoming' || badge.group === 'ongoing';
+    const attendanceActions = getTeacherScheduleAttendanceActions(session.status);
     const studentLabel =
       Array.isArray(session.students) && session.students.length > 0
         ? session.students.join(', ')
@@ -364,11 +373,57 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
             {badge.label}
           </span>
 
-          {roomTargetId && (
+          {roomTargetId && attendanceActions.showSplitButtons ? (
+            <>
+              <button
+                type="button"
+                data-testid="btn-view-attendance-logs"
+                onClick={() => void handleOpenAttendanceModal(roomTargetId, 'logs')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#1e293b',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <History size={15} color="#0f766e" />
+                Xem log vào/ra
+              </button>
+
+              <button
+                type="button"
+                data-testid="btn-edit-attendance"
+                onClick={() => void handleOpenAttendanceModal(roomTargetId, 'edit')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 12px',
+                  borderRadius: '10px',
+                  border: '1px solid #bfdbfe',
+                  background: '#eff6ff',
+                  color: '#1d4ed8',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <Edit3 size={15} color="#2563eb" />
+                Chỉnh điểm danh
+              </button>
+            </>
+          ) : roomTargetId ? (
             <button
               type="button"
               data-testid="btn-open-attendance"
-              onClick={() => void handleOpenAttendanceModal(roomTargetId)}
+              onClick={() => void handleOpenAttendanceModal(roomTargetId, 'combined')}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -386,7 +441,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
               <UserCheck size={15} color="#2563eb" />
               Điểm danh
             </button>
-          )}
+          ) : null}
 
           {isJoinable && roomTargetId && (
             <Link
@@ -607,6 +662,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
         onClose={() => setAttendanceModalOpen(false)}
         overview={attendanceOverview}
         isLoading={attendanceLoading}
+        mode={attendanceModalMode}
         onSaveStudentStatus={handleSaveAttendanceStatus}
       />
     </div>

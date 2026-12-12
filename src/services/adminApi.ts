@@ -1,4 +1,10 @@
 import axiosClient from './axiosClient';
+import type {
+  AdminPoliciesConfigData,
+  PublicPoliciesData,
+  UpdatePoliciesPayload,
+  UpdatePoliciesResultData,
+} from '../types/policy.types';
 
 export const adminApi = {
   // 1. Dashboard Stats
@@ -55,6 +61,29 @@ export const adminApi = {
     return response.data;
   },
 
+  getVideoLessons: async (params: {
+    approvalStatus?: string;
+    courseId?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const response = await axiosClient.get('/admin/lessons', { params });
+    return response.data;
+  },
+
+  reviewLesson: async (
+    lessonId: string,
+    status: 'approved' | 'rejected',
+    rejectionReason?: string
+  ) => {
+    const response = await axiosClient.patch(`/admin/lessons/${lessonId}/review`, {
+      status,
+      ...(rejectionReason ? { rejection_reason: rejectionReason } : {})
+    });
+    return response.data;
+  },
+
   // 5. Payment & Payouts management
   getTransactions: async (params: { search?: string; page?: number; limit?: number }) => {
     const response = await axiosClient.get('/admin/transactions', { params });
@@ -69,6 +98,24 @@ export const adminApi = {
   updatePayoutStatus: async (payoutId: string, status: 'pending' | 'processing' | 'completed' | 'failed') => {
     const response = await axiosClient.patch(`/admin/payouts/${payoutId}/status`, { status });
     return response.data;
-  }
+  },
+
+  // 6. System Policies & Refund Configs
+  getPoliciesConfig: async (): Promise<{ success: boolean; data: AdminPoliciesConfigData }> => {
+    const response = await axiosClient.get('/admin/policies');
+    return response.data;
+  },
+
+  updatePoliciesConfig: async (
+    payload: UpdatePoliciesPayload,
+  ): Promise<{ success: boolean; message?: string; data: UpdatePoliciesResultData }> => {
+    const response = await axiosClient.put('/admin/policies', payload);
+    return response.data;
+  },
+
+  getPublicPolicies: async (): Promise<{ success: boolean; data: PublicPoliciesData }> => {
+    const response = await axiosClient.get('/policies');
+    return response.data;
+  },
 };
 export default adminApi;

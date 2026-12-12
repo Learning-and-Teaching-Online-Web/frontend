@@ -21,6 +21,7 @@ vi.mock('lucide-react', () => ({
   ChevronLeft: () => null,
   ChevronRight: () => null,
   Clock: () => null,
+  Search: () => null,
   Send: () => null,
   XCircle: () => null,
   Bot: () => null,
@@ -38,7 +39,6 @@ vi.mock('react-toastify', () => ({
 
 const baseProps: QuizzesTabProps = {
   quizAttempts: [],
-  handleSimulateQuiz: vi.fn(),
   formatDate: (iso: string) => iso
 };
 

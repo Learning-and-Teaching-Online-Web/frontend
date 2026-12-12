@@ -1,7 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Clock, User, Video } from 'lucide-react';
+import { Clock, Search, User, Video, X } from 'lucide-react';
 import type { ClassSession } from '../../../data/mockStudentData';
 import { Pagination } from '../../Pagination';
+import { paginateItems } from '../../../utils/pagination';
+import {
+  countStudentScheduleStatuses,
+  extractUniqueCourseTitles,
+  filterStudentSchedules,
+  type ScheduleStatusFilter
+} from '../../../utils/studentTabFilters';
 import {
   classroomApi,
   type AttendanceStatus,
@@ -113,12 +120,30 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   onJoinRoom
 }) => {
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [statusFilter, setStatusFilter] = useState<ScheduleStatusFilter>('all');
+  const [selectedCourse, setSelectedCourse] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [attendanceMap, setAttendanceMap] = useState<Record<string, StudentAttendanceDetailItem>>({});
   const ITEMS_PER_PAGE = 6;
 
   const safeSessions = useMemo(
     () => (Array.isArray(classSessions) ? classSessions : []),
     [classSessions]
+  );
+
+  const courseOptions = useMemo(() => extractUniqueCourseTitles(safeSessions), [safeSessions]);
+  const statusCounts = useMemo(
+    () => countStudentScheduleStatuses(safeSessions, selectedCourse),
+    [safeSessions, selectedCourse]
+  );
+  const filteredSessions = useMemo(
+    () =>
+      filterStudentSchedules(safeSessions, {
+        statusFilter,
+        courseTitle: selectedCourse,
+        searchQuery
+      }),
+    [safeSessions, statusFilter, selectedCourse, searchQuery]
   );
 
   const attendanceTargetIdsKey = useMemo(() => {
@@ -168,11 +193,39 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
     };
   }, [attendanceTargetIdsKey]);
 
-  const totalPages = Math.ceil(safeSessions.length / ITEMS_PER_PAGE);
-  const paginatedSessions = safeSessions.slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
-  );
+  const pagination = paginateItems(filteredSessions, currentPage, ITEMS_PER_PAGE);
+  const totalPages = filteredSessions.length === 0 ? 0 : pagination.totalPages;
+  const paginatedSessions = pagination.items;
+
+  const handleStatusFilterChange = (nextStatus: ScheduleStatusFilter): void => {
+    setStatusFilter(nextStatus);
+    setCurrentPage(1);
+  };
+
+  const handleCourseFilterChange = (nextCourse: string): void => {
+    setSelectedCourse(nextCourse);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string): void => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
+
+  const handleResetFilters = (): void => {
+    setStatusFilter('all');
+    setSelectedCourse('all');
+    setSearchQuery('');
+    setCurrentPage(1);
+  };
+
+  const filterTabs: Array<{ key: ScheduleStatusFilter; label: string }> = [
+    { key: 'all', label: `Tất cả (${statusCounts.all})` },
+    { key: 'upcoming', label: `Sắp diễn ra (${statusCounts.upcoming})` },
+    { key: 'ongoing', label: `Đang học (${statusCounts.ongoing})` },
+    { key: 'completed', label: `Đã kết thúc buổi (${statusCounts.completed})` },
+    { key: 'cancelled', label: `Đã hủy (${statusCounts.cancelled})` }
+  ];
 
   return (
     <div>
@@ -183,7 +236,64 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
 
       {safeSessions.length > 0 ? (
         <>
-          <div className="schedule-list" data-testid="schedule-list">
+          <div className="student-filter-toolbar" data-testid="student-schedule-filters">
+            <div className="student-filter-pills">
+              {filterTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  data-testid={`schedule-filter-${tab.key}`}
+                  className={`student-filter-pill ${statusFilter === tab.key ? 'active' : ''}`}
+                  onClick={() => handleStatusFilterChange(tab.key)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="student-filter-controls">
+              <div className="student-search-box">
+                <Search size={15} className="student-search-icon" />
+                <input
+                  type="text"
+                  className="student-search-input"
+                  data-testid="schedule-search-input"
+                  placeholder="Tìm theo khóa học, buổi học, gia sư..."
+                  value={searchQuery}
+                  onChange={(e) => handleSearchChange(e.target.value)}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    className="student-search-clear"
+                    onClick={() => handleSearchChange('')}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+
+              <select
+                className="student-course-select"
+                aria-label="Lọc theo khóa học"
+                data-testid="schedule-course-select"
+                value={selectedCourse}
+                onChange={(e) => handleCourseFilterChange(e.target.value)}
+              >
+                <option value="all">{`Tất cả khóa học (${courseOptions.length})`}</option>
+                {courseOptions.map((courseTitle) => (
+                  <option key={courseTitle} value={courseTitle}>
+                    {courseTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filteredSessions.length > 0 ? (
+            <>
+              <div className="schedule-list" data-testid="schedule-list">
             {paginatedSessions.map(session => {
             const sessionDate = new Date(session.startTime);
             const isValidDate = !isNaN(sessionDate.getTime());
@@ -296,11 +406,25 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             );
           })}
           </div>
-          <Pagination
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPageChange={setCurrentPage}
-          />
+              <Pagination
+                currentPage={pagination.currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+              />
+            </>
+          ) : (
+            <div className="student-filter-empty" data-testid="empty-filtered-schedule">
+              <span>Không tìm thấy buổi học nào phù hợp với bộ lọc hiện tại.</span>
+              <button
+                type="button"
+                className="student-filter-reset-btn"
+                data-testid="btn-reset-schedule-filters"
+                onClick={handleResetFilters}
+              >
+                Xóa bộ lọc
+              </button>
+            </div>
+          )}
         </>
       ) : (
         <p className="empty-schedule-message" data-testid="empty-schedule" style={{ color: 'var(--text-muted)' }}>

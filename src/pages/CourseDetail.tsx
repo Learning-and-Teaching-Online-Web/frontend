@@ -1,24 +1,61 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import { Clock, Users, BookOpen, HelpCircle, Star, Award, LogIn, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Clock, Users, BookOpen, HelpCircle, Star, Award, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target, MessageSquare, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
-import { courseApi, mapBackendCourseToFrontend } from '../services/courseApi';
+import {
+  courseApi,
+  mapBackendCourseToFrontend,
+  type LessonProgressDetail,
+  type SharedLessonQuizSummary,
+  type StudentCourseScheduleAttendanceItem
+} from '../services/courseApi';
+import {
+  quizApi,
+  buildEnrichedSubmitResult,
+  mapSubmitResultToModalData,
+  type GeneratedQuizData,
+  type SharedLessonQuizDetail
+} from '../services/quizApi';
+import { LessonQuizPreviewModal } from '../components/teacher/LessonQuizPreviewModal';
 import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
 import {
   LessonAiSummaryCard,
   canAccessLessonAiContent,
-  hasLessonReadyAiSummary,
-  buildLessonQuizPracticeRoute
+  hasLessonReadyAiSummary
 } from '../components/student/LessonAiSummaryCard';
+import { LessonVideoPlayer } from '../components/student/LessonVideoPlayer';
+import {
+  QuizExamView,
+  type QuizAnswersMap,
+  type SubmitQuizAnswerPayload
+} from '../components/student/QuizExamView';
+import { QuizResultModal, type QuizResultData } from '../components/student/QuizResultModal';
 import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
+import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
+import {
+  extractYouTubeVideoId,
+  getLessonCompletionBadges,
+  isDirectHtml5VideoUrl
+} from '../utils/lessonCompletionHelpers';
+import {
+  getCompletedSessionAttendanceBadge,
+  getCourseDetailPermissions,
+  getCourseScheduleStatusBadge,
+  resolveCourseDetailTab,
+  splitCourseComments,
+  type CourseDetailTab
+} from '../utils/courseDetailHelpers';
 import '../styles/CourseDetail.css';
 
 const CourseDetail: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<'overview' | 'curriculum' | 'instructor' | 'faqs' | 'reviews'>('overview');
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<CourseDetailTab>(() => resolveCourseDetailTab(tabParam));
+  const autoScrolledTabKeyRef = useRef<string | null>(null);
   const [course, setCourse] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
@@ -28,38 +65,52 @@ const CourseDetail: React.FC = () => {
   const [loadingSummaryIds, setLoadingSummaryIds] = useState<Record<string, boolean>>({});
   const [summaryErrorById, setSummaryErrorById] = useState<Record<string, string>>({});
   const [expandedSummaryLessonIds, setExpandedSummaryLessonIds] = useState<Record<string, boolean>>({});
-
-  const getEmbedUrl = (url: string) => {
-    if (!url) return null;
-    if (url.includes('youtube.com/watch?v=')) {
-      const videoId = url.split('v=')[1]?.split('&')[0];
-      return `https://www.youtube.com/embed/${videoId}`;
-    }
-    if (url.includes('youtu.be/')) {
-      const videoId = url.split('youtu.be/')[1]?.split('?')[0];
-      return `https://www.youtube.com/embed/${videoId}`;
-    }
-    return null;
-  };
+  const [completedLessonIds, setCompletedLessonIds] = useState<string[]>([]);
+  const [lessonProgressById, setLessonProgressById] = useState<Record<string, LessonProgressDetail>>({});
+  const [lessonQuizzesById, setLessonQuizzesById] = useState<Record<string, SharedLessonQuizSummary>>({});
+  const [liveModalWatchStats, setLiveModalWatchStats] = useState<{
+    lessonId: string;
+    watchedSeconds: number;
+    durationSeconds: number;
+  } | null>(null);
+  const [activeLessonQuiz, setActiveLessonQuiz] = useState<{
+    lessonId: string;
+    lessonTitle: string;
+    quiz: GeneratedQuizData;
+  } | null>(null);
+  const [loadingQuizLessonId, setLoadingQuizLessonId] = useState<string | null>(null);
+  const [isSubmittingLessonQuiz, setIsSubmittingLessonQuiz] = useState<boolean>(false);
+  const [lessonQuizResult, setLessonQuizResult] = useState<QuizResultData | null>(null);
+  const [lessonQuizResultOpen, setLessonQuizResultOpen] = useState<boolean>(false);
+  const [teacherPreviewQuiz, setTeacherPreviewQuiz] = useState<{
+    lessonId: string;
+    lessonTitle: string;
+    quiz: SharedLessonQuizDetail | null;
+  } | null>(null);
+  const [isLoadingTeacherPreviewQuiz, setIsLoadingTeacherPreviewQuiz] = useState<boolean>(false);
+  const [isRegeneratingTeacherQuiz, setIsRegeneratingTeacherQuiz] = useState<boolean>(false);
+  const [myAttendances, setMyAttendances] = useState<
+    Record<string, StudentCourseScheduleAttendanceItem>
+  >({});
 
   // Auth states
   const isAuthenticated = authStorage.isAuthenticated();
   const userName = authStorage.getUserName() || '';
 
-  // Course Comments states
+  // Comments & Reviews states
   const [commentsList, setCommentsList] = useState<any[]>([]);
   const [isLoadingComments, setIsLoadingComments] = useState<boolean>(false);
+  const [qaText, setQaText] = useState('');
+  const [isSubmittingQa, setIsSubmittingQa] = useState(false);
+  const [qaErrorMsg, setQaErrorMsg] = useState<string | null>(null);
+  const [qaSuccessMsg, setQaSuccessMsg] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
   const [selectedRating, setSelectedRating] = useState<number>(5);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Enrollment check states
-  const [enrollmentStatus, setEnrollmentStatus] = useState<{
-    canComment: boolean;
-    reason: string;
-  } | null>(null);
+  // Enrollment check state
   const [isCheckingEnrollment, setIsCheckingEnrollment] = useState<boolean>(false);
 
   const userRole = authStorage.getUserRole();
@@ -69,12 +120,80 @@ const CourseDetail: React.FC = () => {
     myBooking?.payment_status === 'paid' ||
     myBooking?.status === 'confirmed' ||
     myBooking?.status === 'completed';
+  const isStudentProgressEligible = userRole === 'student' && (Boolean(course?.isFree) || isPaid);
   const hasLessonAccess = canAccessLessonAiContent({
     isFree: Boolean(course?.isFree),
     isPaid,
     isAuthor,
     isAdmin
   });
+  const { qaComments, reviewComments, averageRating } = splitCourseComments(
+    commentsList,
+    course?.rating || 0
+  );
+  const permissions = getCourseDetailPermissions({
+    isAuthenticated,
+    userRole,
+    isAuthor,
+    isFree: Boolean(course?.isFree),
+    courseType: course?.type,
+    myBooking
+  });
+
+  const applyProgressPayload = (data?: {
+    completed_lesson_ids?: string[];
+    lesson_progress_map?: Record<string, LessonProgressDetail>;
+  } | null) => {
+    if (!data) return;
+    if (Array.isArray(data.completed_lesson_ids)) {
+      setCompletedLessonIds(data.completed_lesson_ids);
+    }
+    if (data.lesson_progress_map && typeof data.lesson_progress_map === 'object') {
+      setLessonProgressById(data.lesson_progress_map);
+    }
+  };
+
+  const refreshCourseProgress = async () => {
+    if (!courseId || authStorage.getUserRole() !== 'student') return;
+    try {
+      const progressRes = await courseApi.getProgress(courseId);
+      if (progressRes?.success && progressRes.data) {
+        applyProgressPayload(progressRes.data);
+      }
+    } catch (progressErr) {
+      console.error('Error refreshing course progress:', progressErr);
+    }
+  };
+
+  const handleReportWatchProgress = async (
+    lessonId: string,
+    watchedSeconds: number,
+    durationSeconds: number
+  ) => {
+    if (!courseId || !lessonId || !isStudentProgressEligible) return;
+    const prevDetail = lessonProgressById[lessonId];
+    const wasVideoQualified = Boolean(prevDetail?.video_qualified);
+    const wasCompleted = Boolean(prevDetail?.is_completed);
+
+    try {
+      const res = await courseApi.reportWatchProgress(courseId, lessonId, {
+        watched_seconds: watchedSeconds,
+        duration_seconds: durationSeconds
+      });
+      if (res?.success && res.data) {
+        applyProgressPayload(res.data);
+        const updatedDetail =
+          res.data.lesson_progress ?? res.data.lesson_progress_map?.[lessonId];
+        if (!wasCompleted && updatedDetail?.is_completed) {
+          toast.success('Chúc mừng! Bạn đã hoàn thành bài học (đủ 80% video & đạt Quiz)!');
+        } else if (!wasVideoQualified && updatedDetail?.video_qualified) {
+          toast.info('Bạn đã xem đủ 80% thời lượng video! Hãy làm bài Quiz của buổi học để hoàn thành.');
+        }
+      }
+    } catch (err) {
+      console.error('Error reporting video watch progress:', err);
+    }
+  };
 
   const fetchLessonSummary = async (lessonId: string) => {
     if (!courseId || !lessonId || lessonSummariesById[lessonId] || loadingSummaryIds[lessonId]) {
@@ -136,17 +255,77 @@ const CourseDetail: React.FC = () => {
     }
   };
 
-  const handleNavigateToLessonQuiz = (lessonItem: any) => {
+  const handleNavigateToLessonQuiz = async (lessonItem: any) => {
     if (!hasLessonAccess) {
-      toast.error('Bạn cần đăng ký mua khóa học để luyện tập Quiz theo bài học!');
+      toast.error('Bạn cần đăng ký mua khóa học để làm bài Quiz theo bài học!');
       return;
     }
-    const targetCourseId = course?.course_id || courseId || '';
-    const targetLessonId = String(lessonItem.id || lessonItem.lesson_id || '');
-    if (!targetCourseId || !targetLessonId) return;
+    const targetLessonId = String(lessonItem?.id || lessonItem?.lesson_id || '');
+    if (!targetLessonId) return;
 
-    setSelectedLessonModal(null);
-    navigate(buildLessonQuizPracticeRoute(targetCourseId, targetLessonId, lessonItem.title || ''));
+    if (!isStudentProgressEligible) {
+      toast.info('Chỉ tài khoản học viên đã đăng ký mới cần làm Quiz hoàn thành buổi học.');
+      return;
+    }
+
+    try {
+      setLoadingQuizLessonId(targetLessonId);
+      const res = await quizApi.getOrGenerateLessonQuiz(targetLessonId);
+      if (res?.success && res.data) {
+        setSelectedLessonModal(null);
+        setActiveLessonQuiz({
+          lessonId: targetLessonId,
+          lessonTitle: lessonItem?.title || res.data.title,
+          quiz: res.data as GeneratedQuizData
+        });
+      } else {
+        toast.error(res?.error || 'Không thể tải bài Quiz của buổi học.');
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.error || 'Không thể tải bài Quiz của buổi học lúc này.'
+      );
+    } finally {
+      setLoadingQuizLessonId(null);
+    }
+  };
+
+  const handleSubmitSharedLessonQuiz = async (
+    answersPayload: SubmitQuizAnswerPayload[],
+    _answersMap: QuizAnswersMap,
+    durationSeconds: number
+  ) => {
+    if (!activeLessonQuiz) return;
+    setIsSubmittingLessonQuiz(true);
+    try {
+      const response = await quizApi.submitQuiz(activeLessonQuiz.quiz.quiz_id, {
+        answers: answersPayload,
+        durationSeconds
+      });
+
+      if (response?.success && response.data) {
+        const enriched = buildEnrichedSubmitResult(response.data, activeLessonQuiz.quiz);
+        setLessonQuizResult(mapSubmitResultToModalData(enriched));
+        setLessonQuizResultOpen(true);
+        const lessonTitle = activeLessonQuiz.lessonTitle;
+        setActiveLessonQuiz(null);
+        await refreshCourseProgress();
+
+        if (enriched.is_passed) {
+          toast.success(`Chúc mừng! Bạn đã đạt Quiz "${lessonTitle}" (${enriched.score}/10 điểm).`);
+        } else {
+          toast.warning(
+            `Bạn đạt ${enriched.score}/10 điểm (chưa đạt ${enriched.passing_score}/10). Hãy ôn lại và làm lại Quiz để hoàn thành buổi học!`
+          );
+        }
+      } else {
+        toast.error(response?.error || 'Không thể nộp bài kiểm tra.');
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Lỗi hệ thống khi nộp bài kiểm tra.');
+    } finally {
+      setIsSubmittingLessonQuiz(false);
+    }
   };
 
   const fetchCourseComments = async (cId: string) => {
@@ -163,13 +342,12 @@ const CourseDetail: React.FC = () => {
     }
   };
 
-  // Check if current student can comment (has purchased the course and meets status requirements)
-  const checkEnrollmentStatus = async (courseType: string) => {
+  // Check current student enrollment status for course access & reviews
+  const checkEnrollmentStatus = async (_courseType: string) => {
     if (!isAuthenticated) return;
-    const userRole = authStorage.getUserRole();
-    if (userRole === 'admin' || userRole === 'tutor') {
-      // Admins & tutors can always comment (bypass check)
-      setEnrollmentStatus({ canComment: true, reason: '' });
+    const currentRole = authStorage.getUserRole();
+    if (currentRole !== 'student') {
+      setMyBooking(null);
       return;
     }
     try {
@@ -178,34 +356,6 @@ const CourseDetail: React.FC = () => {
       if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
         const booking = bookingsRes.data.find((b: any) => b.course?.course_id === courseId);
         setMyBooking(booking || null);
-        if (!booking) {
-          setEnrollmentStatus({
-            canComment: false,
-            reason: 'Bạn chưa mua khóa học này nên chưa thể gửi bình luận & đánh giá.'
-          });
-          return;
-        }
-        const isPaid = booking.payment_status === 'paid' || booking.status === 'confirmed' || booking.status === 'completed';
-        if (courseType === 'online') {
-          if (booking.status === 'completed') {
-            setEnrollmentStatus({ canComment: true, reason: '' });
-          } else {
-            setEnrollmentStatus({
-              canComment: false,
-              reason: 'Khóa học Online cần kết thúc toàn bộ (trạng thái Hoàn thành) mới có thể bình luận & đánh giá.'
-            });
-          }
-        } else {
-          // offline
-          if (isPaid) {
-            setEnrollmentStatus({ canComment: true, reason: '' });
-          } else {
-            setEnrollmentStatus({
-              canComment: false,
-              reason: 'Bạn cần mua/thanh toán khóa học Offline thành công mới có thể bình luận & đánh giá.'
-            });
-          }
-        }
       }
     } catch (err) {
       console.error('Error checking enrollment:', err);
@@ -239,6 +389,36 @@ const CourseDetail: React.FC = () => {
           // Check enrollment status after course is loaded
           if (isAuthenticated) {
             await checkEnrollmentStatus(res.data.type || 'online');
+            try {
+              const quizzesPromise = courseApi.getCourseLessonQuizzes(courseId);
+              if (authStorage.getUserRole() === 'student') {
+                const [progressRes, quizzesRes] = await Promise.allSettled([
+                  courseApi.getProgress(courseId),
+                  quizzesPromise
+                ]);
+                if (
+                  progressRes.status === 'fulfilled' &&
+                  progressRes.value?.success &&
+                  progressRes.value.data
+                ) {
+                  applyProgressPayload(progressRes.value.data);
+                }
+                if (
+                  quizzesRes.status === 'fulfilled' &&
+                  quizzesRes.value?.success &&
+                  quizzesRes.value.data
+                ) {
+                  setLessonQuizzesById(quizzesRes.value.data);
+                }
+              } else {
+                const quizzesRes = await quizzesPromise;
+                if (quizzesRes?.success && quizzesRes.data) {
+                  setLessonQuizzesById(quizzesRes.data);
+                }
+              }
+            } catch (progressErr) {
+              console.error('Error fetching course progress:', progressErr);
+            }
           }
         } else {
           setCourse(null);
@@ -256,6 +436,46 @@ const CourseDetail: React.FC = () => {
       fetchCourseComments(courseId);
     }
   }, [courseId, isAuthenticated]);
+
+  useEffect(() => {
+    setActiveTab(resolveCourseDetailTab(tabParam));
+  }, [courseId, tabParam]);
+
+  useEffect(() => {
+    if (tabParam !== 'curriculum' || isLoading || !course) return;
+    const scrollKey = `${courseId || ''}:${tabParam}`;
+    if (autoScrolledTabKeyRef.current === scrollKey) return;
+    autoScrolledTabKeyRef.current = scrollKey;
+
+    requestAnimationFrame(() => {
+      document.getElementById('course-detail-tabs')?.scrollIntoView({ behavior: 'smooth' });
+    });
+  }, [courseId, tabParam, isLoading, course]);
+
+  useEffect(() => {
+    let isMounted = true;
+    if (!courseId || course?.type !== 'online' || permissions.sidebarMode !== 'student_enrolled') {
+      setMyAttendances({});
+      return;
+    }
+
+    const fetchMyAttendance = async () => {
+      try {
+        const res = await courseApi.getMyAttendance(courseId);
+        if (isMounted && res?.success && res.data?.attendances) {
+          setMyAttendances(res.data.attendances);
+        }
+      } catch (err) {
+        console.error('Error fetching course student attendance:', err);
+      }
+    };
+
+    void fetchMyAttendance();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [courseId, course?.type, permissions.sidebarMode]);
 
   const handleToggleFavoriteTutor = async () => {
     if (!isAuthenticated) {
@@ -369,18 +589,51 @@ const CourseDetail: React.FC = () => {
     }
   };
 
-  const handleCommentSubmit = async (e: React.FormEvent) => {
+  const handleQaCommentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setQaErrorMsg(null);
+    setQaSuccessMsg(null);
+
+    if (!permissions.canPostQuestion) {
+      setQaErrorMsg('Chỉ tài khoản Học viên mới có thể để lại bình luận.');
+      return;
+    }
+
+    if (!qaText.trim()) {
+      setQaErrorMsg('Vui lòng nhập nội dung bình luận hoặc câu hỏi.');
+      return;
+    }
+
+    try {
+      setIsSubmittingQa(true);
+      const res = await courseApi.createComment(courseId!, qaText.trim());
+      if (res && res.success) {
+        setQaSuccessMsg('Đã gửi bình luận của bạn!');
+        setQaText('');
+        fetchCourseComments(courseId!);
+      } else {
+        setQaErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+      }
+    } catch (err: any) {
+      console.error('Error submitting course Q&A comment:', err);
+      setQaErrorMsg(err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+    } finally {
+      setIsSubmittingQa(false);
+    }
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (!isAuthenticated) {
-      setErrorMsg('Bạn cần đăng nhập để bình luận khóa học.');
+    if (!permissions.canSubmitReview) {
+      setErrorMsg(permissions.reviewBlockedReason || 'Bạn chưa đủ điều kiện gửi đánh giá.');
       return;
     }
 
     if (!commentText.trim()) {
-      setErrorMsg('Vui lòng nhập nội dung bình luận.');
+      setErrorMsg('Vui lòng nhập nội dung đánh giá.');
       return;
     }
 
@@ -388,15 +641,15 @@ const CourseDetail: React.FC = () => {
       setIsSubmitting(true);
       const res = await courseApi.createComment(courseId!, commentText.trim(), selectedRating);
       if (res && res.success) {
-        setSuccessMsg('Đăng bình luận thành công!');
+        setSuccessMsg('Đăng đánh giá thành công!');
         setCommentText('');
         fetchCourseComments(courseId!);
       } else {
-        setErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+        setErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi đánh giá.');
       }
     } catch (err: any) {
-      console.error('Error submitting course comment:', err);
-      const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.';
+      console.error('Error submitting course review:', err);
+      const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi đánh giá.';
       setErrorMsg(msg);
     } finally {
       setIsSubmitting(false);
@@ -473,10 +726,10 @@ const CourseDetail: React.FC = () => {
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
               <span className="detail-category-tag">{course.subject}</span>
               <span className="detail-category-tag" style={{
-                background: course.type === 'offline' ? '#fef3c7' : '#e0e7ff',
-                color: course.type === 'offline' ? '#d97706' : '#4338ca'
+                background: isVideoCourseType(course.type) ? '#fef3c7' : '#e0e7ff',
+                color: isVideoCourseType(course.type) ? '#d97706' : '#4338ca'
               }}>
-                {course.type === 'offline' ? '📹 Offline (Video có sẵn)' : '🔴 Online (Live trực tuyến)'}
+                {getCourseTypeDetailLabel(course.type)}
               </span>
             </div>
             <div className="detail-tutor-meta">
@@ -518,60 +771,105 @@ const CourseDetail: React.FC = () => {
                 <span>{course.quizzesCount} Bài kiểm tra</span>
               </div>
             </div>
-          </div>
 
-          <div></div>
-        </div>
-
-        {/* 3. Floating Sidebar Card */}
-        <div className="container" style={{ position: 'relative', height: '0', overflow: 'visible' }}>
-          <div className="detail-sidebar-card">
-            <div className="detail-sidebar-img-wrapper">
-              <img src={course.thumbnail} alt={course.title} className="detail-sidebar-img" />
-            </div>
-
-            <div className="detail-sidebar-body">
-              <div className="detail-price-row">
-                {course.isFree ? (
-                  <span className="detail-price-main" style={{ color: '#10b981' }}>Miễn phí</span>
-                ) : (
-                  <span className="detail-price-main">{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)}</span>
-                )}
-                {course.oldPrice && (
-                  <span className="detail-price-original">{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.oldPrice)}</span>
-                )}
+            {/* Hero Price + Role-Aware CTA Bar */}
+            <div className="detail-hero-cta-row">
+              <div className="detail-hero-price-pill">
+                <span className="detail-hero-price-label">Học phí trọn khóa</span>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                  {course.isFree ? (
+                    <span className="detail-hero-price-value" style={{ color: '#34d399' }}>Miễn phí</span>
+                  ) : (
+                    <span className="detail-hero-price-value">
+                      {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)}
+                    </span>
+                  )}
+                  {course.oldPrice && (
+                    <span style={{ fontSize: '14px', color: '#94a3b8', textDecoration: 'line-through' }}>
+                      {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.oldPrice)}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <button
-                className="start-now-btn"
-                onClick={handleStartNow}
-                disabled={myBooking && myBooking.payment_status === 'paid'}
-                style={
-                  course.isFree
-                    ? { background: 'linear-gradient(135deg, #10b981, #059669)' }
-                    : (myBooking && myBooking.payment_status === 'paid'
-                      ? { background: '#cbd5e1', color: '#64748b', cursor: 'default', boxShadow: 'none' }
-                      : {}
-                    )
-                }
-              >
-                {course.isFree
-                  ? '🎓 Đăng ký trọn gói ngay'
-                  : (myBooking
-                    ? (myBooking.payment_status === 'paid'
-                      ? 'Đã đăng ký & Thanh toán ✓'
-                      : `💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`
-                    )
-                    : '💳 Đăng ký khóa học ngay'
-                  )
-                }
-              </button>
-              {course.isFree && (
-                <p style={{ textAlign: 'center', fontSize: '13px', color: '#10b981', marginTop: '8px', fontWeight: 500 }}>
-                  ✓ Đăng ký trọn gói toàn bộ bài học & lịch trình
-                </p>
+              {permissions.sidebarMode === 'owner_tutor' ? (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)', boxShadow: '0 6px 14px -3px rgba(79, 70, 229, 0.4)' }}
+                  onClick={() => navigate('/teacher/dashboard')}
+                >
+                  Quản lý khóa học của bạn
+                </button>
+              ) : permissions.sidebarMode === 'viewer_tutor' ? (
+                <div className="detail-hero-role-note">
+                  <ShieldCheck size={16} style={{ color: '#818cf8', flexShrink: 0 }} />
+                  <span>Đang xem bằng tài khoản <strong>Gia sư</strong> (chỉ Học viên mới đăng ký khóa học).</span>
+                </div>
+              ) : permissions.sidebarMode === 'admin' ? (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  style={{ background: 'linear-gradient(135deg, #475569, #334155)', boxShadow: 'none' }}
+                  onClick={() => navigate('/admin/courses')}
+                >
+                  <ShieldCheck size={16} /> Kiểm duyệt khóa học (Admin)
+                </button>
+              ) : permissions.sidebarMode === 'student_enrolled' ? (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  style={{ background: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 6px 14px -3px rgba(16, 185, 129, 0.4)' }}
+                  onClick={() => {
+                    setActiveTab('curriculum');
+                    document.getElementById('course-detail-tabs')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                >
+                  <PlayCircle size={18} /> Vào học ngay ✓
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="start-now-btn detail-hero-cta-btn"
+                  onClick={handleStartNow}
+                  style={
+                    course.isFree
+                      ? { background: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 6px 14px -3px rgba(16, 185, 129, 0.4)' }
+                      : undefined
+                  }
+                >
+                  {course.isFree
+                    ? '🎓 Đăng ký trọn gói miễn phí'
+                    : permissions.sidebarMode === 'student_pending_payment'
+                      ? `💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`
+                      : '💳 Đăng ký khóa học ngay'}
+                </button>
               )}
+            </div>
+          </div>
 
+          {/* Hero Right: Course Thumbnail Preview */}
+          <div className="detail-hero-right">
+            <div className="detail-hero-thumb-card">
+              <img src={course.thumbnail} alt={course.title} className="detail-hero-thumb-img" />
+              {permissions.sidebarMode === 'student_enrolled' && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '12px',
+                    right: '12px',
+                    background: 'rgba(16, 185, 129, 0.94)',
+                    color: '#ffffff',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    padding: '5px 12px',
+                    borderRadius: '999px',
+                    boxShadow: '0 4px 10px rgba(0, 0, 0, 0.25)'
+                  }}
+                >
+                  ✓ Đã sở hữu khóa học
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -583,7 +881,7 @@ const CourseDetail: React.FC = () => {
 
           <div className="detail-main-left">
             {/* Tabs Header */}
-            <div className="tabs-container">
+            <div id="course-detail-tabs" className="tabs-container">
               <button
                 className={`tab-button ${activeTab === 'overview' ? 'active' : ''}`}
                 onClick={() => setActiveTab('overview')}
@@ -606,13 +904,13 @@ const CourseDetail: React.FC = () => {
                 className={`tab-button ${activeTab === 'faqs' ? 'active' : ''}`}
                 onClick={() => setActiveTab('faqs')}
               >
-                Hỏi đáp
+                Hỏi đáp ({qaComments.length})
               </button>
               <button
                 className={`tab-button ${activeTab === 'reviews' ? 'active' : ''}`}
                 onClick={() => setActiveTab('reviews')}
               >
-                Đánh giá ({commentsList.length})
+                Đánh giá ({reviewComments.length})
               </button>
             </div>
 
@@ -620,17 +918,60 @@ const CourseDetail: React.FC = () => {
             <div className="tab-content">
               {activeTab === 'overview' && (
                 <div>
-                  {course.type === 'offline' && (
+                  {isVideoCourseType(course.type) && (
                     <div style={{ padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', marginBottom: '16px', color: '#92400e', fontSize: '14px', lineHeight: 1.5 }}>
-                      <strong>📹 Khóa học Video Offline:</strong> Bạn có thể truy cập toàn bộ Video bài giảng và Tài liệu học tập bên dưới để tự học mọi lúc mọi nơi theo tiến độ cá nhân.
+                      <strong>📹 Khóa học Video tự học:</strong> Bạn có thể truy cập toàn bộ Video bài giảng và Tài liệu học tập bên dưới để tự học mọi lúc mọi nơi theo tiến độ cá nhân.
                     </div>
                   )}
-                  {course.type === 'online' && (
+                  {!isVideoCourseType(course.type) && (
                     <div style={{ padding: '12px 16px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '10px', marginBottom: '16px', color: '#1e40af', fontSize: '14px', lineHeight: 1.5 }}>
                       <strong>🔴 Lớp Online Live:</strong> Học viên tham gia tương tác trực tuyến trực tiếp với Gia sư theo thời gian biểu hẹn trước.
                     </div>
                   )}
-                  <p style={{ whiteSpace: 'pre-line', lineHeight: 1.6 }}>{course.description || 'Chưa có mô tả chi tiết cho khóa học này.'}</p>
+                  <p style={{ whiteSpace: 'pre-line', lineHeight: 1.7 }}>{course.description || 'Chưa có mô tả chi tiết cho khóa học này.'}</p>
+
+                  <div className="detail-overview-highlights">
+                    <div className="detail-overview-card">
+                      <BookOpen size={20} />
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Nội dung học tập</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {isVideoCourseType(course.type)
+                            ? `${course.lessonsCount} bài giảng video`
+                            : `${course.duration}`}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="detail-overview-card">
+                      <Award size={20} />
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Trình độ yêu cầu</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {course.level}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="detail-overview-card">
+                      <HelpCircle size={20} />
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Kiểm tra & Luyện tập</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {course.quizzesCount} bài kiểm tra
+                        </div>
+                      </div>
+                    </div>
+                    <div className="detail-overview-card">
+                      {isVideoCourseType(course.type) ? <Sparkles size={20} /> : <Users size={20} />}
+                      <div>
+                        <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Hình thức hỗ trợ</div>
+                        <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginTop: '2px' }}>
+                          {isVideoCourseType(course.type)
+                            ? 'Tóm tắt AI & Quiz theo bài'
+                            : 'Tương tác Live & Điểm danh'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -654,16 +995,71 @@ const CourseDetail: React.FC = () => {
                       )}
                       {course.schedules && course.schedules.length > 0 ? (
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
-                          {course.schedules.map((sch: any, idx: number) => (
-                            <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
-                              <div style={{ fontWeight: 600, color: '#334155' }}>
-                                Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
+                          {course.schedules.map((sch: any, idx: number) => {
+                            const sessionBadge = getCourseScheduleStatusBadge(sch.status);
+                            const attendanceRecord = sch.schedule_id
+                              ? myAttendances[sch.schedule_id]
+                              : undefined;
+                            const attendanceBadge = getCompletedSessionAttendanceBadge({
+                              sessionStatus: sch.status,
+                              isStudentEnrolled: permissions.sidebarMode === 'student_enrolled',
+                              attendanceStatus: attendanceRecord?.status ?? null
+                            });
+
+                            return (
+                              <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '8px' }}>
+                                <div>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: 600, color: '#334155' }}>
+                                      Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
+                                    </span>
+                                    <span
+                                      data-testid="schedule-session-status-badge"
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: sessionBadge.bg,
+                                        color: sessionBadge.color,
+                                        border: `1px solid ${sessionBadge.border}`,
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      {sessionBadge.label}
+                                    </span>
+                                  </div>
+                                  <div style={{ color: 'var(--primary)', marginTop: '4px', fontWeight: 500 }}>
+                                    {new Date(sch.start_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(sch.end_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                                  </div>
+                                </div>
+
+                                {attendanceBadge && (
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px dashed #e2e8f0' }}>
+                                    <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
+                                      Điểm danh:
+                                    </span>
+                                    <span
+                                      data-testid="schedule-attendance-badge"
+                                      className={attendanceBadge.className}
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 600,
+                                        padding: '2px 8px',
+                                        borderRadius: '999px',
+                                        background: attendanceBadge.bg,
+                                        color: attendanceBadge.color,
+                                        border: `1px solid ${attendanceBadge.border}`,
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      {attendanceBadge.label}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
-                              <div style={{ color: 'var(--primary)', marginTop: '2px', fontWeight: 500 }}>
-                                {new Date(sch.start_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} - {new Date(sch.end_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                              </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       ) : (
                         <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>Gia sư sẽ bổ sung khung giờ học trực tuyến chi tiết trước ngày khai giảng.</p>
@@ -676,11 +1072,112 @@ const CourseDetail: React.FC = () => {
                     <h4 style={{ fontSize: '18px', borderBottom: '1px solid var(--border)', paddingBottom: '8px', marginBottom: '12px' }}>
                       Danh sách Bài giảng & Tài liệu học tập ({course.curriculum?.length || 0} bài)
                     </h4>
+                    {isStudentProgressEligible && course.curriculum && course.curriculum.length > 0 && (
+                      (() => {
+                        const approvedCurriculum = course.curriculum.filter(
+                          (item: any) => !item.approval_status || item.approval_status === 'approved'
+                        );
+                        const totalLessons = approvedCurriculum.length;
+                        const doneCount = approvedCurriculum.filter((item: any) =>
+                          completedLessonIds.includes(String(item.id || ''))
+                        ).length;
+                        const percent = totalLessons > 0 ? Math.round((doneCount / totalLessons) * 100) : 0;
+                        return (
+                          <div
+                            style={{
+                              background: '#f8fafc',
+                              border: '1px solid var(--border)',
+                              borderRadius: '10px',
+                              padding: '12px 16px',
+                              marginBottom: '14px'
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontSize: '13px',
+                                fontWeight: 600,
+                                marginBottom: '8px',
+                                color: '#1e293b'
+                              }}
+                            >
+                              <span>Tiến độ hoàn thành: {doneCount}/{totalLessons} bài giảng</span>
+                              <span style={{ color: 'var(--primary)' }}>{percent}%</span>
+                            </div>
+                            <div style={{ height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  width: `${percent}%`,
+                                  height: '100%',
+                                  background: 'linear-gradient(90deg, #ff7a3d, #10b981)',
+                                  transition: 'width 0.25s ease'
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()
+                    )}
                     {course.curriculum && course.curriculum.length > 0 ? (
                       course.curriculum.map((item: any, i: number) => {
-                        const embedUrl = getEmbedUrl(item.url);
+                        const lessonId = String(item.id || item.lesson_id || '');
+                        const canPlayInlineVideo = Boolean(
+                          extractYouTubeVideoId(item.url) || isDirectHtml5VideoUrl(item.url)
+                        );
+                        const approvalStatus = item.approval_status || 'approved';
+                        const isLessonApproved = approvalStatus === 'approved';
+                        const canViewThisLesson = isAuthor || isAdmin || isLessonApproved;
                         const hasReadySummary = hasLessonReadyAiSummary(item);
                         const isExpandedSummary = Boolean(expandedSummaryLessonIds[item.id]);
+                        const serverDetail = lessonProgressById[lessonId];
+                        const liveStat =
+                          liveModalWatchStats && liveModalWatchStats.lessonId === lessonId
+                            ? liveModalWatchStats
+                            : null;
+                        const mergedDetail: LessonProgressDetail | undefined =
+                          liveStat && liveStat.durationSeconds > 0
+                            ? {
+                                lesson_id: lessonId,
+                                watched_seconds: Math.max(
+                                  serverDetail?.watched_seconds ?? 0,
+                                  liveStat.watchedSeconds
+                                ),
+                                video_duration_seconds: Math.max(
+                                  serverDetail?.video_duration_seconds ?? 0,
+                                  liveStat.durationSeconds
+                                ),
+                                video_progress_percent: Math.max(
+                                  serverDetail?.video_progress_percent ?? 0,
+                                  Math.min(
+                                    100,
+                                    Math.round(
+                                      (liveStat.watchedSeconds / liveStat.durationSeconds) * 10000
+                                    ) / 100
+                                  )
+                                ),
+                                video_qualified:
+                                  Boolean(serverDetail?.video_qualified) ||
+                                  (liveStat.watchedSeconds / liveStat.durationSeconds) * 100 >= 80,
+                                quiz_passed: Boolean(serverDetail?.quiz_passed),
+                                is_completed: Boolean(serverDetail?.is_completed)
+                              }
+                            : serverDetail;
+                        const completionBadges = getLessonCompletionBadges(
+                          mergedDetail ||
+                            (completedLessonIds.includes(lessonId)
+                              ? {
+                                  lesson_id: lessonId,
+                                  video_qualified: true,
+                                  video_progress_percent: 100,
+                                  quiz_passed: true,
+                                  is_completed: true
+                                }
+                              : null)
+                        );
+                        const sharedQuizInfo = lessonQuizzesById[lessonId];
+                        const isLoadingQuiz = loadingQuizLessonId === lessonId;
                         return (
                           <div
                             key={item.id || i}
@@ -760,14 +1257,95 @@ const CourseDetail: React.FC = () => {
                               </div>
 
                               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                {hasLessonAccess && (hasReadySummary || item.summary_status === 'processing') && (
+                                {!isLessonApproved && (
+                                  <span
+                                    style={{
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      padding: '5px 10px',
+                                      borderRadius: '6px',
+                                      background: approvalStatus === 'rejected' ? '#fef2f2' : '#fffbeb',
+                                      color: approvalStatus === 'rejected' ? '#b91c1c' : '#b45309',
+                                      border: approvalStatus === 'rejected' ? '1px solid #fecaca' : '1px solid #fde68a'
+                                    }}
+                                  >
+                                    {approvalStatus === 'rejected'
+                                      ? '⚠️ Video đang chờ gia sư cập nhật'
+                                      : '⏳ Video đang chờ Admin duyệt'}
+                                  </span>
+                                )}
+
+                                {isStudentProgressEligible && isLessonApproved && (
+                                  <div
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      flexWrap: 'wrap'
+                                    }}
+                                  >
+                                    <span
+                                      data-testid="lesson-video-condition-badge"
+                                      style={{
+                                        fontSize: '12px',
+                                        fontWeight: 600,
+                                        padding: '5px 10px',
+                                        borderRadius: '999px',
+                                        background: completionBadges.videoQualified ? '#ecfdf5' : '#f8fafc',
+                                        color: completionBadges.videoQualified ? '#047857' : '#475569',
+                                        border: completionBadges.videoQualified
+                                          ? '1px solid #a7f3d0'
+                                          : '1px solid #cbd5e1'
+                                      }}
+                                    >
+                                      {completionBadges.videoLabel}
+                                    </span>
+                                    <span
+                                      data-testid="lesson-quiz-condition-badge"
+                                      style={{
+                                        fontSize: '12px',
+                                        fontWeight: 600,
+                                        padding: '5px 10px',
+                                        borderRadius: '999px',
+                                        background: completionBadges.quizPassed ? '#ecfdf5' : '#fffbeb',
+                                        color: completionBadges.quizPassed ? '#047857' : '#b45309',
+                                        border: completionBadges.quizPassed
+                                          ? '1px solid #a7f3d0'
+                                          : '1px solid #fde68a'
+                                      }}
+                                    >
+                                      {completionBadges.quizLabel}
+                                    </span>
+                                    {completionBadges.isCompleted && (
+                                      <span
+                                        data-testid="lesson-completed-badge"
+                                        style={{
+                                          fontSize: '12px',
+                                          fontWeight: 700,
+                                          padding: '5px 10px',
+                                          borderRadius: '999px',
+                                          background: '#dcfce7',
+                                          color: '#15803d',
+                                          border: '1px solid #86efac',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px'
+                                        }}
+                                      >
+                                        <CheckCircle2 size={13} /> Đã hoàn thành
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {hasLessonAccess && canViewThisLesson && (hasReadySummary || item.summary_status === 'processing') && (
                                   <button
                                     type="button"
                                     onClick={() => handleToggleLessonSummary(item)}
                                     style={{
-                                      border: '1px solid #c7d2fe',
-                                      background: isExpandedSummary ? '#e0e7ff' : '#eef2ff',
-                                      color: '#3730a3',
+                                      border: isExpandedSummary ? '1px solid #4f46e5' : '1px solid #c7d2fe',
+                                      background: isExpandedSummary ? '#4f46e5' : '#eef2ff',
+                                      color: isExpandedSummary ? '#ffffff' : '#3730a3',
                                       fontSize: '13px',
                                       fontWeight: 600,
                                       padding: '6px 12px',
@@ -778,34 +1356,111 @@ const CourseDetail: React.FC = () => {
                                       gap: '5px'
                                     }}
                                   >
-                                    <Sparkles size={14} /> ✨ Tóm tắt AI
+                                    <Sparkles size={14} /> {isExpandedSummary ? 'Ẩn tóm tắt AI' : '✨ Tóm tắt AI'}
                                   </button>
                                 )}
 
-                                {hasLessonAccess && hasReadySummary && (
+                                {isStudentProgressEligible && isLessonApproved && (
                                   <button
                                     type="button"
-                                    onClick={() => handleNavigateToLessonQuiz(item)}
+                                    disabled={isLoadingQuiz}
+                                    onClick={() => void handleNavigateToLessonQuiz(item)}
+                                    data-testid={`btn-lesson-shared-quiz-${lessonId}`}
+                                    title={
+                                      sharedQuizInfo
+                                        ? `${sharedQuizInfo.title} (${sharedQuizInfo.question_count} câu)`
+                                        : 'Làm bài Quiz chung để hoàn thành buổi học'
+                                    }
                                     style={{
                                       border: 'none',
-                                      background: 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                                      background: completionBadges.quizPassed
+                                        ? 'linear-gradient(135deg, #059669, #10b981)'
+                                        : 'linear-gradient(135deg, #4f46e5, #7c3aed)',
                                       color: '#fff',
                                       fontSize: '13px',
                                       fontWeight: 600,
                                       padding: '6px 12px',
                                       borderRadius: '6px',
+                                      cursor: isLoadingQuiz ? 'wait' : 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '5px',
+                                      opacity: isLoadingQuiz ? 0.7 : 1
+                                    }}
+                                  >
+                                    <Target size={14} />
+                                    {isLoadingQuiz
+                                      ? 'Đang tải đề Quiz...'
+                                      : completionBadges.quizPassed
+                                        ? 'Làm lại Quiz'
+                                        : 'Làm Quiz bài học'}
+                                  </button>
+                                )}
+
+                                {(isAuthor || isAdmin) && isLessonApproved && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setTeacherPreviewQuiz({
+                                        lessonId,
+                                        lessonTitle: item.title,
+                                        quiz: null
+                                      });
+                                      setIsLoadingTeacherPreviewQuiz(true);
+                                      try {
+                                        const qRes = await quizApi.getOrGenerateLessonQuiz(lessonId);
+                                        if (qRes?.success && qRes.data) {
+                                          setTeacherPreviewQuiz({
+                                            lessonId,
+                                            lessonTitle: item.title,
+                                            quiz: qRes.data
+                                          });
+                                          setLessonQuizzesById((prev) => ({
+                                            ...prev,
+                                            [lessonId]: {
+                                              quiz_id: qRes.data.quiz_id,
+                                              lesson_id: lessonId,
+                                              title: qRes.data.title,
+                                              passing_score: qRes.data.passing_score ?? 5,
+                                              question_count: qRes.data.questions?.length ?? 5,
+                                              generated_by_ai: Boolean(qRes.data.generated_by_ai),
+                                              created_at: prev[lessonId]?.created_at || new Date().toISOString()
+                                            }
+                                          }));
+                                        } else {
+                                          toast.error(qRes?.error || 'Không thể tải Quiz chung.');
+                                          setTeacherPreviewQuiz(null);
+                                        }
+                                      } catch (err: any) {
+                                        toast.error(err?.response?.data?.error || 'Không thể tải Quiz chung.');
+                                        setTeacherPreviewQuiz(null);
+                                      } finally {
+                                        setIsLoadingTeacherPreviewQuiz(false);
+                                      }
+                                    }}
+                                    style={{
+                                      border: '1px solid #ddd6fe',
+                                      background: '#faf5ff',
+                                      color: '#6d28d9',
+                                      fontSize: '13px',
+                                      fontWeight: 600,
+                                      padding: '6px 12px',
+                                      borderRadius: '6px',
                                       cursor: 'pointer',
                                       display: 'inline-flex',
                                       alignItems: 'center',
                                       gap: '5px'
                                     }}
                                   >
-                                    <Target size={14} /> 🎯 Luyện tập Quiz
+                                    <Target size={14} />{' '}
+                                    {sharedQuizInfo
+                                      ? `Xem Quiz chung (${sharedQuizInfo.question_count} câu)`
+                                      : 'Xem / Sinh Quiz chung'}
                                   </button>
                                 )}
 
-                                {item.url && item.url !== '#' && (
-                                  embedUrl ? (
+                                {permissions.canShowWatchVideoButton && canViewThisLesson && item.url && item.url !== '#' ? (
+                                  canPlayInlineVideo ? (
                                     <button
                                       onClick={() => handleOpenLessonModal(item)}
                                       style={{
@@ -851,11 +1506,33 @@ const CourseDetail: React.FC = () => {
                                       {item.type === 'pdf' ? 'Tải PDF' : 'Mở liên kết'} <ExternalLink size={14} />
                                     </a>
                                   )
-                                )}
+                                ) : permissions.canShowWatchVideoButton && canViewThisLesson && !hasLessonAccess ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      toast.error('Bạn cần phải đăng ký mua khóa học và thanh toán thành công mới có quyền xem video bài giảng này!')
+                                    }
+                                    style={{
+                                      border: '1px solid #cbd5e1',
+                                      background: '#f8fafc',
+                                      color: '#475569',
+                                      fontSize: '13px',
+                                      fontWeight: 600,
+                                      padding: '6px 12px',
+                                      borderRadius: '6px',
+                                      cursor: 'pointer',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px'
+                                    }}
+                                  >
+                                    🔒 Mua khóa học để xem
+                                  </button>
+                                ) : null}
                               </div>
                             </div>
 
-                            {hasLessonAccess && isExpandedSummary && (
+                            {hasLessonAccess && canViewThisLesson && isExpandedSummary && (
                               <LessonAiSummaryCard
                                 lessonTitle={item.title}
                                 summaryDetail={lessonSummariesById[item.id] || null}
@@ -863,6 +1540,9 @@ const CourseDetail: React.FC = () => {
                                 isLoading={Boolean(loadingSummaryIds[item.id])}
                                 errorMessage={summaryErrorById[item.id] || null}
                                 onPracticeQuiz={() => handleNavigateToLessonQuiz(item)}
+                                onClose={() =>
+                                  setExpandedSummaryLessonIds((prev) => ({ ...prev, [item.id]: false }))
+                                }
                               />
                             )}
                           </div>
@@ -931,14 +1611,107 @@ const CourseDetail: React.FC = () => {
               )}
 
               {activeTab === 'faqs' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                  <div>
-                    <h4 style={{ fontSize: '16px', marginBottom: '4px' }}>Khóa học này dành cho ai?</h4>
-                    <p style={{ color: 'var(--text-muted)' }}>Khóa học phù hợp với mọi đối tượng từ cơ bản đến nâng cao có mong muốn học tập.</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', background: '#f8fafc', padding: '18px 20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                    <div>
+                      <h4 style={{ fontSize: '15.5px', marginBottom: '4px', color: '#0f172a' }}>Khóa học này dành cho ai?</h4>
+                      <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '14px' }}>Khóa học phù hợp với mọi học viên từ cơ bản đến nâng cao muốn nắm vững kiến thức bài bản.</p>
+                    </div>
+                    <div>
+                      <h4 style={{ fontSize: '15.5px', marginBottom: '4px', color: '#0f172a' }}>Học viên được hỗ trợ gì trong quá trình học?</h4>
+                      <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '14px' }}>Học viên có thể xem video/tham gia lớp Live theo lộ trình, luyện tập Quiz AI và đặt câu hỏi trao đổi ngay bên dưới.</p>
+                    </div>
                   </div>
+
+                  {/* Thảo luận & Bình luận hỏi đáp */}
                   <div>
-                    <h4 style={{ fontSize: '16px', marginBottom: '4px' }}>Tôi có nhận được chứng chỉ sau khóa học không?</h4>
-                    <p style={{ color: 'var(--text-muted)' }}>Có, sau khi hoàn thành toàn bộ bài kiểm tra và bài giảng, bạn sẽ nhận được chứng chỉ hoàn tất khóa học.</p>
+                    <h3 className="comments-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '18px', marginBottom: '16px' }}>
+                      <MessageSquare size={18} color="var(--primary)" /> Bình luận & Hỏi đáp ({qaComments.length})
+                    </h3>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '24px' }}>
+                      {isLoadingComments ? (
+                        <p style={{ color: 'var(--text-muted)' }}>Đang tải bình luận...</p>
+                      ) : qaComments.length === 0 ? (
+                        <p style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>Chưa có bình luận hỏi đáp nào cho khóa học này.</p>
+                      ) : (
+                        qaComments.map((comm: any) => (
+                          <div key={comm.comment_id} style={{ padding: '14px 16px', background: 'var(--bg-light)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <img
+                                  src={comm.user?.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}
+                                  alt={comm.user?.full_name}
+                                  style={{ width: '34px', height: '34px', borderRadius: '50%', objectFit: 'cover' }}
+                                />
+                                <div>
+                                  <div style={{ fontWeight: 600, fontSize: '14.5px' }}>
+                                    {comm.user?.full_name || comm.user?.email?.split('@')[0] || 'Học viên'}
+                                  </div>
+                                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                    {new Date(comm.created_at).toLocaleDateString('vi-VN')}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                            <p style={{ margin: '6px 0 0 0', fontSize: '14px', lineHeight: '1.55', color: 'var(--text-main)' }}>{comm.content}</p>
+                            {userRole === 'admin' && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteComment(comm.comment_id)}
+                                style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Trash2 size={12} /> Xóa bình luận
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Chỉ hiển thị form Để lại bình luận nếu role là Học viên */}
+                    {permissions.canPostQuestion && (
+                      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '20px' }}>
+                        <h4 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-dark)' }}>
+                          Để lại bình luận
+                        </h4>
+                        <p style={{ fontSize: '13.5px', color: 'var(--text-muted)', marginBottom: '14px' }}>
+                          Bình luận với tài khoản Học viên: <strong style={{ color: 'var(--primary)' }}>{userName}</strong>
+                        </p>
+
+                        {qaErrorMsg && (
+                          <div style={{ padding: '12px', background: '#fef2f2', color: '#dc2626', borderRadius: 'var(--radius-sm)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                            <AlertCircle size={18} />
+                            <span>{qaErrorMsg}</span>
+                          </div>
+                        )}
+
+                        {qaSuccessMsg && (
+                          <div style={{ padding: '12px', background: '#ecfdf5', color: '#059669', borderRadius: 'var(--radius-sm)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                            <CheckCircle2 size={18} />
+                            <span>{qaSuccessMsg}</span>
+                          </div>
+                        )}
+
+                        <form className="comment-form" onSubmit={handleQaCommentSubmit}>
+                          <div className="form-group">
+                            <label className="form-label" htmlFor="course-qa-text">Nội dung câu hỏi / bình luận*</label>
+                            <textarea
+                              id="course-qa-text"
+                              className="form-input form-textarea"
+                              required
+                              rows={3}
+                              placeholder="Đặt câu hỏi hoặc chia sẻ thắc mắc về khóa học..."
+                              value={qaText}
+                              onChange={(e) => setQaText(e.target.value)}
+                            />
+                          </div>
+                          <button type="submit" className="submit-comment-btn" disabled={isSubmittingQa}>
+                            {isSubmittingQa ? 'Đang gửi...' : 'Gửi bình luận'}
+                          </button>
+                        </form>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -946,21 +1719,25 @@ const CourseDetail: React.FC = () => {
               {activeTab === 'reviews' && (
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '15px', marginBottom: '24px' }}>
-                    <span style={{ fontSize: '36px', fontWeight: 'bold' }}>{course.rating.toFixed(1)}</span>
+                    <span style={{ fontSize: '36px', fontWeight: 'bold' }}>
+                      {reviewComments.length > 0 ? averageRating.toFixed(1) : '0.0'}
+                    </span>
                     <div>
-                      {renderStars(course.rating)}
-                      <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Đánh giá trung bình ({commentsList.length} lượt nhận xét)</div>
+                      {renderStars(reviewComments.length > 0 ? Math.round(averageRating) : 0)}
+                      <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                        Đánh giá trung bình ({reviewComments.length} lượt đánh giá)
+                      </div>
                     </div>
                   </div>
 
-                  {/* List of comments */}
+                  {/* List of reviews */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     {isLoadingComments ? (
                       <p style={{ color: 'var(--text-muted)' }}>Đang tải đánh giá...</p>
-                    ) : commentsList.length === 0 ? (
+                    ) : reviewComments.length === 0 ? (
                       <p style={{ color: 'var(--text-muted)' }}>Chưa có đánh giá nào cho khóa học này.</p>
                     ) : (
-                      commentsList.map((comm: any) => (
+                      reviewComments.map((comm: any) => (
                         <div key={comm.comment_id} style={{ padding: '16px', background: 'var(--bg-light)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -970,7 +1747,7 @@ const CourseDetail: React.FC = () => {
                                 style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
                               />
                               <div>
-                                <div style={{ fontWeight: 600, fontSize: '15px' }}>{comm.user?.full_name || comm.user?.email?.split('@')[0] || 'Người dùng'}</div>
+                                <div style={{ fontWeight: 600, fontSize: '15px' }}>{comm.user?.full_name || comm.user?.email?.split('@')[0] || 'Học viên'}</div>
                                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                   {new Date(comm.created_at).toLocaleDateString('vi-VN')}
                                 </div>
@@ -979,8 +1756,9 @@ const CourseDetail: React.FC = () => {
                             {comm.rating && renderStars(comm.rating)}
                           </div>
                           <p style={{ margin: '8px 0 0 0', fontSize: '14px', lineHeight: '1.5', color: 'var(--text-main)' }}>{comm.content}</p>
-                          {(authStorage.getUserRole() === 'admin') && (
+                          {userRole === 'admin' && (
                             <button
+                              type="button"
                               onClick={() => handleDeleteComment(comm.comment_id)}
                               style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                             >
@@ -991,179 +1769,341 @@ const CourseDetail: React.FC = () => {
                       ))
                     )}
                   </div>
-                </div>
-              )}
-            </div>
 
-            {/* Leave A Comment / Review Form */}
-            <div className="comments-section" style={{ marginTop: '40px' }}>
-              <h3 className="comments-title">Để lại bình luận & Đánh giá</h3>
+                  {/* Form Đánh giá: chỉ hiển thị khi role là Học viên */}
+                  {permissions.isStudent && (
+                    <div className="comments-section" style={{ marginTop: '32px', paddingTop: '28px' }}>
+                      <h3 className="comments-title" style={{ fontSize: '18px', marginBottom: '14px' }}>
+                        Đánh giá khóa học
+                      </h3>
 
-              {!isAuthenticated ? (
-                <div style={{ padding: '24px', backgroundColor: 'var(--bg-light)', borderRadius: 'var(--radius-md)', textAlign: 'center', margin: '20px 0', border: '1px dashed var(--border)' }}>
-                  <p style={{ fontSize: '16px', color: 'var(--text-main)', marginBottom: '16px', fontWeight: 500 }}>
-                    🔒 Bạn cần đăng nhập để tham gia bình luận và đánh giá khóa học.
-                  </p>
-                  <button
-                    className="submit-comment-btn"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'var(--primary)', color: '#fff', border: 'none', padding: '10px 24px', borderRadius: 'var(--radius-sm)' }}
-                    onClick={() => navigate('/auth')}
-                  >
-                    <LogIn size={18} /> Đăng nhập ngay
-                  </button>
-                </div>
-              ) : isCheckingEnrollment ? (
-                <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                  Đang kiểm tra quyền bình luận...
-                </div>
-              ) : enrollmentStatus && !enrollmentStatus.canComment ? (
-                // Locked: Student has not purchased or not completed the course
-                <div style={{
-                  padding: '20px 24px',
-                  backgroundColor: '#fef9ec',
-                  border: '1px dashed #f59e0b',
-                  borderRadius: 'var(--radius-md)',
-                  margin: '16px 0',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '14px'
-                }}>
-                  <span style={{ fontSize: '28px', flexShrink: 0 }}>🔒</span>
-                  <div>
-                    <p style={{ fontWeight: 700, fontSize: '15px', color: '#92400e', marginBottom: '6px' }}>
-                      Chưa đủ điều kiện bình luận & đánh giá
-                    </p>
-                    <p style={{ fontSize: '14px', color: '#a16207', lineHeight: 1.6, margin: 0 }}>
-                      {enrollmentStatus.reason}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-                    Bình luận với tài khoản: <strong style={{ color: 'var(--primary)' }}>{userName}</strong>
-                  </p>
+                      {isCheckingEnrollment ? (
+                        <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
+                          Đang kiểm tra trạng thái đăng ký khóa học...
+                        </div>
+                      ) : !permissions.canSubmitReview ? (
+                        <div style={{
+                          padding: '16px 20px',
+                          backgroundColor: '#fef9ec',
+                          border: '1px dashed #f59e0b',
+                          borderRadius: 'var(--radius-md)',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '12px'
+                        }}>
+                          <span style={{ fontSize: '22px', flexShrink: 0 }}>🔒</span>
+                          <div>
+                            <p style={{ fontWeight: 700, fontSize: '14.5px', color: '#92400e', margin: '0 0 4px 0' }}>
+                              Bạn chỉ được xem đánh giá
+                            </p>
+                            <p style={{ fontSize: '13.5px', color: '#a16207', lineHeight: 1.5, margin: 0 }}>
+                              {permissions.reviewBlockedReason}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginBottom: '14px' }}>
+                            Đánh giá với tài khoản Học viên: <strong style={{ color: 'var(--primary)' }}>{userName}</strong>
+                          </p>
 
-                  {errorMsg && (
-                    <div style={{ padding: '12px', background: '#fef2f2', color: '#dc2626', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
-                      <AlertCircle size={18} />
-                      <span>{errorMsg}</span>
+                          {errorMsg && (
+                            <div style={{ padding: '12px', background: '#fef2f2', color: '#dc2626', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                              <AlertCircle size={18} />
+                              <span>{errorMsg}</span>
+                            </div>
+                          )}
+
+                          {successMsg && (
+                            <div style={{ padding: '12px', background: '#ecfdf5', color: '#059669', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                              <CheckCircle2 size={18} />
+                              <span>{successMsg}</span>
+                            </div>
+                          )}
+
+                          <form className="comment-form" onSubmit={handleReviewSubmit}>
+                            <div className="form-group" style={{ marginBottom: '12px' }}>
+                              <label className="form-label">Chọn mức độ đánh giá (Điểm số):</label>
+                              <div style={{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
+                                {[1, 2, 3, 4, 5].map((starNum) => (
+                                  <button
+                                    type="button"
+                                    key={starNum}
+                                    onClick={() => setSelectedRating(starNum)}
+                                    style={{
+                                      background: selectedRating >= starNum ? '#fef3c7' : 'var(--bg-light)',
+                                      border: selectedRating >= starNum ? '1px solid #f59e0b' : '1px solid var(--border)',
+                                      borderRadius: '6px',
+                                      padding: '6px 12px',
+                                      cursor: 'pointer',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      fontWeight: 600,
+                                      color: selectedRating >= starNum ? '#d97706' : 'var(--text-muted)'
+                                    }}
+                                  >
+                                    <Star size={14} fill={selectedRating >= starNum ? '#f59e0b' : 'none'} color={selectedRating >= starNum ? '#f59e0b' : '#94a3b8'} />
+                                    {starNum} Sao
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="form-group">
+                              <label className="form-label" htmlFor="course-comment-text">Nhận xét của bạn*</label>
+                              <textarea
+                                id="course-comment-text"
+                                className="form-input form-textarea"
+                                required
+                                rows={4}
+                                placeholder="Chia sẻ trải nghiệm học tập của bạn về khóa học này..."
+                                value={commentText}
+                                onChange={(e) => setCommentText(e.target.value)}
+                              />
+                            </div>
+
+                            <button type="submit" className="submit-comment-btn" disabled={isSubmitting}>
+                              {isSubmitting ? 'Đang gửi...' : 'Gửi đánh giá'}
+                            </button>
+                          </form>
+                        </>
+                      )}
                     </div>
                   )}
-
-                  {successMsg && (
-                    <div style={{ padding: '12px', background: '#ecfdf5', color: '#059669', borderRadius: 'var(--radius-sm)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
-                      <CheckCircle2 size={18} />
-                      <span>{successMsg}</span>
-                    </div>
-                  )}
-
-                  <form className="comment-form" onSubmit={handleCommentSubmit}>
-                    <div className="form-group" style={{ marginBottom: '16px' }}>
-                      <label className="form-label">Chọn mức độ đánh giá (Điểm số):</label>
-                      <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                        {[1, 2, 3, 4, 5].map((starNum) => (
-                          <button
-                            type="button"
-                            key={starNum}
-                            onClick={() => setSelectedRating(starNum)}
-                            style={{
-                              background: selectedRating >= starNum ? '#fef3c7' : 'var(--bg-light)',
-                              border: selectedRating >= starNum ? '1px solid #f59e0b' : '1px solid var(--border)',
-                              borderRadius: '6px',
-                              padding: '6px 12px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              fontWeight: 600,
-                              color: selectedRating >= starNum ? '#d97706' : 'var(--text-muted)'
-                            }}
-                          >
-                            <Star size={14} fill={selectedRating >= starNum ? '#f59e0b' : 'none'} color={selectedRating >= starNum ? '#f59e0b' : '#94a3b8'} />
-                            {starNum} Sao
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label" htmlFor="course-comment-text">Nội dung bình luận*</label>
-                      <textarea
-                        id="course-comment-text"
-                        className="form-input form-textarea"
-                        required
-                        rows={4}
-                        placeholder="Viết nhận xét của bạn về khóa học này..."
-                        value={commentText}
-                        onChange={(e) => setCommentText(e.target.value)}
-                      />
-                    </div>
-
-                    <button type="submit" className="submit-comment-btn" disabled={isSubmitting}>
-                      {isSubmitting ? 'Đang gửi...' : 'Đăng bình luận & Đánh giá'}
-                    </button>
-                  </form>
-                </>
+                </div>
               )}
             </div>
 
           </div>
-
-          <div></div>
 
         </div>
       </div>
       {/* Video Modal Player */}
-      {selectedLessonModal && (
-        <div className="modal-overlay" style={{ zIndex: 1000 }}>
-          <div className="modal-card" style={{ maxWidth: '860px', width: '95%', padding: '20px', maxHeight: '90vh', overflowY: 'auto' }}>
-            <div className="modal-header" style={{ marginBottom: '15px' }}>
-              <div>
-                <h3 style={{ fontSize: '18px', margin: 0 }}>{selectedLessonModal.title}</h3>
-                {selectedLessonModal.description && (
-                  <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>{selectedLessonModal.description}</p>
-                )}
-              </div>
-              <button onClick={() => setSelectedLessonModal(null)} className="btn-close" style={{ border: 'none', background: 'none', cursor: 'pointer' }}><X size={20} /></button>
-            </div>
+      {selectedLessonModal && (() => {
+        const modalLessonId = String(selectedLessonModal.id || selectedLessonModal.lesson_id || '');
+        const modalDetail = lessonProgressById[modalLessonId];
+        const modalLiveStat =
+          liveModalWatchStats && liveModalWatchStats.lessonId === modalLessonId
+            ? liveModalWatchStats
+            : null;
+        const modalMerged: LessonProgressDetail | undefined =
+          modalLiveStat && modalLiveStat.durationSeconds > 0
+            ? {
+                lesson_id: modalLessonId,
+                watched_seconds: Math.max(
+                  modalDetail?.watched_seconds ?? 0,
+                  modalLiveStat.watchedSeconds
+                ),
+                video_duration_seconds: Math.max(
+                  modalDetail?.video_duration_seconds ?? 0,
+                  modalLiveStat.durationSeconds
+                ),
+                video_progress_percent: Math.max(
+                  modalDetail?.video_progress_percent ?? 0,
+                  Math.min(
+                    100,
+                    Math.round((modalLiveStat.watchedSeconds / modalLiveStat.durationSeconds) * 10000) / 100
+                  )
+                ),
+                video_qualified:
+                  Boolean(modalDetail?.video_qualified) ||
+                  (modalLiveStat.watchedSeconds / modalLiveStat.durationSeconds) * 100 >= 80,
+                quiz_passed: Boolean(modalDetail?.quiz_passed),
+                is_completed: Boolean(modalDetail?.is_completed)
+              }
+            : modalDetail;
+        const modalBadges = getLessonCompletionBadges(
+          modalMerged ||
+            (completedLessonIds.includes(modalLessonId)
+              ? {
+                  lesson_id: modalLessonId,
+                  video_qualified: true,
+                  video_progress_percent: 100,
+                  quiz_passed: true,
+                  is_completed: true
+                }
+              : null)
+        );
+        const modalQuizLoading = loadingQuizLessonId === modalLessonId;
 
-            {getEmbedUrl(selectedLessonModal.url) ? (
-              <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, overflow: 'hidden', borderRadius: '10px', background: '#000' }}>
-                <iframe
-                  src={getEmbedUrl(selectedLessonModal.url)!}
-                  title={selectedLessonModal.title}
-                  style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 0 }}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
+        return (
+          <div className="modal-overlay" style={{ zIndex: 1000 }}>
+            <div className="modal-card" style={{ maxWidth: '860px', width: '95%', padding: '20px', maxHeight: '90vh', overflowY: 'auto' }}>
+              <div className="modal-header" style={{ marginBottom: '15px', gap: '12px', flexWrap: 'wrap' }}>
+                <div>
+                  <h3 style={{ fontSize: '18px', margin: 0 }}>{selectedLessonModal.title}</h3>
+                  {selectedLessonModal.description && (
+                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: '4px 0 0 0' }}>{selectedLessonModal.description}</p>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {isStudentProgressEligible && (
+                    <>
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          padding: '5px 10px',
+                          borderRadius: '999px',
+                          background: modalBadges.videoQualified ? '#ecfdf5' : '#f8fafc',
+                          color: modalBadges.videoQualified ? '#047857' : '#475569',
+                          border: modalBadges.videoQualified ? '1px solid #a7f3d0' : '1px solid #cbd5e1'
+                        }}
+                      >
+                        {modalBadges.videoLabel}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          padding: '5px 10px',
+                          borderRadius: '999px',
+                          background: modalBadges.quizPassed ? '#ecfdf5' : '#fffbeb',
+                          color: modalBadges.quizPassed ? '#047857' : '#b45309',
+                          border: modalBadges.quizPassed ? '1px solid #a7f3d0' : '1px solid #fde68a'
+                        }}
+                      >
+                        {modalBadges.quizLabel}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={modalQuizLoading}
+                        onClick={() => void handleNavigateToLessonQuiz(selectedLessonModal)}
+                        style={{
+                          border: 'none',
+                          background: modalBadges.quizPassed
+                            ? 'linear-gradient(135deg, #059669, #10b981)'
+                            : 'linear-gradient(135deg, #4f46e5, #7c3aed)',
+                          color: '#ffffff',
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: modalQuizLoading ? 'wait' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px'
+                        }}
+                      >
+                        <Target size={14} />
+                        {modalQuizLoading
+                          ? 'Đang tải đề...'
+                          : modalBadges.quizPassed
+                            ? 'Làm lại Quiz'
+                            : 'Làm Quiz bài học'}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    onClick={() => {
+                      setSelectedLessonModal(null);
+                      setLiveModalWatchStats(null);
+                    }}
+                    className="btn-close"
+                    style={{ border: 'none', background: 'none', cursor: 'pointer' }}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
               </div>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '30px' }}>
-                <a
-                  href={selectedLessonModal.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 20px', background: 'var(--primary)', color: '#fff', borderRadius: '6px', textDecoration: 'none', fontWeight: 600 }}
-                >
-                  <ExternalLink size={18} /> Mở tệp / Bài học ở cửa sổ mới
-                </a>
-              </div>
-            )}
 
-            {hasLessonAccess && (hasLessonReadyAiSummary(selectedLessonModal) || selectedLessonModal.summary_status === 'processing' || Boolean(lessonSummariesById[selectedLessonModal.id])) && (
-              <LessonAiSummaryCard
-                lessonTitle={selectedLessonModal.title}
-                summaryDetail={lessonSummariesById[selectedLessonModal.id] || null}
-                summaryStatus={selectedLessonModal.summary_status}
-                isLoading={Boolean(loadingSummaryIds[selectedLessonModal.id])}
-                errorMessage={summaryErrorById[selectedLessonModal.id] || null}
-                onPracticeQuiz={() => handleNavigateToLessonQuiz(selectedLessonModal)}
+              <LessonVideoPlayer
+                lessonId={modalLessonId}
+                title={selectedLessonModal.title}
+                videoUrl={selectedLessonModal.url}
+                canTrackProgress={isStudentProgressEligible}
+                onLiveStatsChange={(watchedSeconds, durationSeconds) => {
+                  setLiveModalWatchStats({ lessonId: modalLessonId, watchedSeconds, durationSeconds });
+                }}
+                onReportProgress={(watchedSeconds, durationSeconds) => {
+                  void handleReportWatchProgress(modalLessonId, watchedSeconds, durationSeconds);
+                }}
               />
-            )}
+
+              {hasLessonAccess && (hasLessonReadyAiSummary(selectedLessonModal) || selectedLessonModal.summary_status === 'processing' || Boolean(lessonSummariesById[selectedLessonModal.id])) && (
+                <LessonAiSummaryCard
+                  lessonTitle={selectedLessonModal.title}
+                  summaryDetail={lessonSummariesById[selectedLessonModal.id] || null}
+                  summaryStatus={selectedLessonModal.summary_status}
+                  isLoading={Boolean(loadingSummaryIds[selectedLessonModal.id])}
+                  errorMessage={summaryErrorById[selectedLessonModal.id] || null}
+                  onPracticeQuiz={() => void handleNavigateToLessonQuiz(selectedLessonModal)}
+                />
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Shared Lesson Quiz Exam Overlay */}
+      {activeLessonQuiz && (
+        <div className="modal-overlay" style={{ zIndex: 1100, overflowY: 'auto', padding: '24px 12px' }}>
+          <div
+            className="modal-card"
+            style={{ maxWidth: '920px', width: '100%', padding: '24px', maxHeight: '92vh', overflowY: 'auto' }}
+          >
+            <QuizExamView
+              quiz={activeLessonQuiz.quiz}
+              isSubmitting={isSubmittingLessonQuiz}
+              onSubmit={handleSubmitSharedLessonQuiz}
+              onExit={() => setActiveLessonQuiz(null)}
+            />
           </div>
         </div>
       )}
+
+      {/* Shared Lesson Quiz Result Modal */}
+      <QuizResultModal
+        isOpen={lessonQuizResultOpen}
+        onClose={() => setLessonQuizResultOpen(false)}
+        result={lessonQuizResult}
+      />
+
+      {/* Tutor / Admin Shared Quiz Preview Modal */}
+      <LessonQuizPreviewModal
+        isOpen={Boolean(teacherPreviewQuiz)}
+        onClose={() => setTeacherPreviewQuiz(null)}
+        lessonTitle={teacherPreviewQuiz?.lessonTitle}
+        quiz={teacherPreviewQuiz?.quiz ?? null}
+        isLoading={isLoadingTeacherPreviewQuiz}
+        isRegenerating={isRegeneratingTeacherQuiz}
+        onRegenerate={
+          teacherPreviewQuiz
+            ? async () => {
+                setIsRegeneratingTeacherQuiz(true);
+                try {
+                  const res = await quizApi.regenerateLessonQuiz(teacherPreviewQuiz.lessonId);
+                  if (res?.success && res.data) {
+                    setTeacherPreviewQuiz({
+                      ...teacherPreviewQuiz,
+                      quiz: res.data
+                    });
+                    setLessonQuizzesById((prev) => ({
+                      ...prev,
+                      [teacherPreviewQuiz.lessonId]: {
+                        quiz_id: res.data.quiz_id,
+                        lesson_id: teacherPreviewQuiz.lessonId,
+                        title: res.data.title,
+                        passing_score: res.data.passing_score ?? 5,
+                        question_count: res.data.questions?.length ?? 5,
+                        generated_by_ai: true,
+                        created_at: new Date().toISOString()
+                      }
+                    }));
+                    toast.success('Đã tạo lại đề Quiz chung mới cho bài giảng!');
+                  } else {
+                    toast.error(res?.error || 'Không thể sinh lại đề Quiz.');
+                  }
+                } catch (err: any) {
+                  toast.error(err?.response?.data?.error || 'Không thể sinh lại đề Quiz.');
+                } finally {
+                  setIsRegeneratingTeacherQuiz(false);
+                }
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

@@ -507,7 +507,7 @@ const TeacherDashboard: React.FC = () => {
       {/* MODAL 1: CREATE / EDIT COURSE */}
       {isCourseModalOpen && (
         <div className="modal-overlay">
-          <div className="modal-card" style={{ maxWidth: '680px', width: '95%' }}>
+          <div className="modal-card modal-card--fixed-header" style={{ maxWidth: '680px', width: '95%' }}>
             <div className="modal-header">
               <div>
                 <h3 style={{ fontSize: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -518,10 +518,10 @@ const TeacherDashboard: React.FC = () => {
                   {editingCourse ? 'Cập nhật thông tin nội dung và hình thức cho khóa học' : 'Thiết lập khóa học dạy trực tuyến Live hoặc chuỗi Bài giảng Video tự học'}
                 </p>
               </div>
-              <button onClick={() => setIsCourseModalOpen(false)} className="btn-close"><X size={20} /></button>
+              <button type="button" onClick={() => setIsCourseModalOpen(false)} className="btn-close" aria-label="Đóng"><X size={20} /></button>
             </div>
 
-            <form onSubmit={handleCourseSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <form onSubmit={handleCourseSubmit} className="modal-scroll-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {/* 1. VISUAL RADIO SELECTION: ONLINE VS OFFLINE */}
               <div className="form-group-db">
                 <label style={{ fontWeight: 700, fontSize: '14px', marginBottom: '8px' }}>Hình thức giảng dạy *</label>
@@ -549,21 +549,26 @@ const TeacherDashboard: React.FC = () => {
                   </div>
 
                   <div
-                    onClick={() => { if (!editingCourse) setNewCourseType('offline'); }}
+                    onClick={() => {
+                      if (!editingCourse) {
+                        setNewCourseType('video');
+                        setNewCourseStatus('draft');
+                      }
+                    }}
                     style={{
-                      border: newCourseType === 'offline' ? '2px solid #d97706' : '1px solid #cbd5e1',
-                      background: newCourseType === 'offline' ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.05), rgba(217, 119, 6, 0.1))' : '#fff',
+                      border: newCourseType === 'video' ? '2px solid #d97706' : '1px solid #cbd5e1',
+                      background: newCourseType === 'video' ? 'linear-gradient(135deg, rgba(245, 158, 11, 0.05), rgba(217, 119, 6, 0.1))' : '#fff',
                       borderRadius: '12px',
                       padding: '14px',
                       cursor: editingCourse ? 'not-allowed' : 'pointer',
-                      opacity: editingCourse && newCourseType !== 'offline' ? 0.5 : 1,
+                      opacity: editingCourse && newCourseType !== 'video' ? 0.5 : 1,
                       transition: 'all 0.2s ease',
                       position: 'relative'
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                       <PlayCircle size={20} color="#d97706" />
-                      <span style={{ fontWeight: 700, fontSize: '14px', color: '#78350f' }}>📹 Offline (Video Bài Giảng)</span>
+                      <span style={{ fontWeight: 700, fontSize: '14px', color: '#78350f' }}>📹 Video Bài Giảng (Tự Học)</span>
                     </div>
                     <p style={{ fontSize: '12px', color: '#475569', margin: 0, lineHeight: 1.4 }}>
                       Khóa học Video thu sẵn & Tài liệu tự học. Học sinh tự do học theo lộ trình mọi lúc mọi nơi.
@@ -637,23 +642,27 @@ const TeacherDashboard: React.FC = () => {
 
                   <div className="form-row-db">
                     <div className="form-group-db">
-                      <label>Ngày Khai Giảng (Bắt đầu) <span style={{ color: 'red' }}>*</span></label>
+                      <label>
+                        Ngày Khai Giảng (Bắt đầu) {!editingCourse && <span style={{ color: 'red' }}>*</span>}
+                      </label>
                       <input
                         type="date"
                         value={newCourseStartDate}
-                        required={newCourseType === 'online'}
-                        disabled={editingCourse && editingCourse.status === 'published'}
+                        required={newCourseType === 'online' && !editingCourse}
+                        disabled={Boolean(editingCourse && editingCourse.status === 'published')}
                         onChange={(e) => handleStartDateChange(e.target.value)}
                       />
                     </div>
 
                     <div className="form-group-db">
-                      <label>Ngày Bế Giảng (Kết thúc) <span style={{ color: 'red' }}>*</span></label>
+                      <label>
+                        Ngày Bế Giảng (Kết thúc) {!editingCourse && <span style={{ color: 'red' }}>*</span>}
+                      </label>
                       <input
                         type="date"
                         value={newCourseEndDate}
-                        required={newCourseType === 'online'}
-                        disabled={editingCourse && editingCourse.status === 'published'}
+                        required={newCourseType === 'online' && !editingCourse}
+                        disabled={Boolean(editingCourse && editingCourse.status === 'published')}
                         onChange={(e) => handleEndDateChange(e.target.value)}
                       />
                     </div>
@@ -853,13 +862,33 @@ const TeacherDashboard: React.FC = () => {
               </div>
 
               {/* Status choice */}
-              <div className="form-group-db">
-                <label>Trạng thái xuất bản khóa học</label>
-                <select value={newCourseStatus} onChange={(e) => setNewCourseStatus(e.target.value as any)}>
-                  <option value="published">🟢 Đang tuyển sinh (Hiển thị ngay cho học viên)</option>
-                  <option value="draft">⚪ Bản nháp (Lưu tạm, chưa cho học viên thấy)</option>
-                </select>
-              </div>
+              {(() => {
+                const approvedVideoLessonsCount = Array.isArray(editingCourse?.lessons)
+                  ? editingCourse.lessons.filter((l: any) => l.approval_status === 'approved').length
+                  : 0;
+                const blockVideoPublish =
+                  newCourseType === 'video' && (!editingCourse || approvedVideoLessonsCount === 0);
+
+                return (
+                  <div className="form-group-db">
+                    <label>Trạng thái xuất bản khóa học</label>
+                    <select
+                      value={blockVideoPublish ? 'draft' : newCourseStatus}
+                      onChange={(e) => setNewCourseStatus(e.target.value as any)}
+                    >
+                      <option value="published" disabled={blockVideoPublish}>
+                        🟢 Đang tuyển sinh (Hiển thị ngay cho học viên)
+                      </option>
+                      <option value="draft">⚪ Bản nháp (Lưu tạm, chưa cho học viên thấy)</option>
+                    </select>
+                    {blockVideoPublish && (
+                      <div style={{ fontSize: '12px', color: '#b45309', marginTop: '6px', lineHeight: 1.4 }}>
+                        Khóa học Video cần có ít nhất 1 bài giảng được Admin duyệt mới có thể chuyển sang Đang tuyển sinh.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="modal-actions">
                 <button type="button" className="btn-secondary-db" onClick={() => setIsCourseModalOpen(false)}>Hủy</button>

@@ -1,5 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { Plus, Edit2, Trash2, BookOpen, Search } from 'lucide-react';
+import {
+  countCoursesByType,
+  getCourseTypeBadgeLabel,
+  isVideoCourseType,
+  normalizeCourseFilterType
+} from '../../../utils/courseType';
+import { paginateItems } from '../../../utils/pagination';
+import { Pagination } from '../../Pagination';
+
+const TEACHER_COURSES_PAGE_SIZE = 6;
 
 interface CoursesTabProps {
   courses: any[];
@@ -20,14 +30,14 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   openDocumentsModal,
   handleDeleteCourse
 }) => {
-  const [filterType, setFilterType] = useState<'all' | 'online' | 'offline'>('all');
+  const [filterType, setFilterType] = useState<'all' | 'online' | 'video'>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const filteredCourses = useMemo(() => {
     return courses.filter(course => {
       // Type Filter
-      if (filterType === 'online' && (course.type || 'online') !== 'online') return false;
-      if (filterType === 'offline' && course.type !== 'offline') return false;
+      if (filterType !== 'all' && normalizeCourseFilterType(course.type) !== filterType) return false;
 
       // Search Query Filter
       if (searchQuery.trim()) {
@@ -40,6 +50,21 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       return true;
     });
   }, [courses, filterType, searchQuery]);
+
+  const pagination = useMemo(
+    () => paginateItems(filteredCourses, currentPage, TEACHER_COURSES_PAGE_SIZE),
+    [filteredCourses, currentPage]
+  );
+
+  const handleFilterChange = (nextFilter: 'all' | 'online' | 'video'): void => {
+    setFilterType(nextFilter);
+    setCurrentPage(1);
+  };
+
+  const handleSearchChange = (value: string): void => {
+    setSearchQuery(value);
+    setCurrentPage(1);
+  };
 
   return (
     <div className="section-card">
@@ -66,7 +91,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
         {/* Quick Type Filter Tabs */}
         <div style={{ display: 'flex', gap: '6px' }}>
           <button
-            onClick={() => setFilterType('all')}
+            onClick={() => handleFilterChange('all')}
             style={{
               padding: '6px 14px',
               borderRadius: '6px',
@@ -81,7 +106,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             Tất cả ({courses.length})
           </button>
           <button
-            onClick={() => setFilterType('online')}
+            onClick={() => handleFilterChange('online')}
             style={{
               padding: '6px 14px',
               borderRadius: '6px',
@@ -93,22 +118,22 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
               cursor: 'pointer'
             }}
           >
-            🔴 Online Live ({courses.filter(c => (c.type || 'online') === 'online').length})
+            🔴 Online Live ({countCoursesByType(courses, 'online')})
           </button>
           <button
-            onClick={() => setFilterType('offline')}
+            onClick={() => handleFilterChange('video')}
             style={{
               padding: '6px 14px',
               borderRadius: '6px',
-              border: filterType === 'offline' ? '1px solid #d97706' : '1px solid #cbd5e1',
-              background: filterType === 'offline' ? '#d97706' : '#fff',
-              color: filterType === 'offline' ? '#fff' : '#475569',
+              border: filterType === 'video' ? '1px solid #d97706' : '1px solid #cbd5e1',
+              background: filterType === 'video' ? '#d97706' : '#fff',
+              color: filterType === 'video' ? '#fff' : '#475569',
               fontWeight: 600,
               fontSize: '13px',
               cursor: 'pointer'
             }}
           >
-            📹 Offline Video ({courses.filter(c => c.type === 'offline').length})
+            📹 Video bài giảng ({countCoursesByType(courses, 'video')})
           </button>
         </div>
 
@@ -118,7 +143,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             type="text"
             placeholder="Tìm khóa học của bạn..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={{
               width: '100%',
               padding: '6px 28px 6px 12px',
@@ -134,11 +159,18 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
       {/* Course Cards Grid */}
       <div className="course-db-grid">
-        {filteredCourses.map(course => {
-          const isOffline = course.type === 'offline';
-          const lessonsCount = (course.lessons && course.lessons.length > 0) 
-            ? course.lessons.length 
+        {pagination.items.map(course => {
+          const isVideo = isVideoCourseType(course.type);
+          const lessonsArr = Array.isArray(course.lessons) ? course.lessons : [];
+          const lessonsCount = lessonsArr.length > 0
+            ? lessonsArr.length
             : (course.documents?.length || 0);
+          const pendingLessonsCount = lessonsArr.filter(
+            (l: any) => l.approval_status === 'pending'
+          ).length;
+          const rejectedLessonsCount = lessonsArr.filter(
+            (l: any) => l.approval_status === 'rejected'
+          ).length;
 
           return (
             <div className="course-db-card" key={course.course_id}>
@@ -154,9 +186,9 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     fontSize: '11px',
                     fontWeight: 700,
                     color: '#fff',
-                    background: isOffline ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #6366f1, #4f46e5)'
+                    background: isVideo ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #6366f1, #4f46e5)'
                   }}>
-                    {isOffline ? '📹 Offline (Video)' : '🔴 Online (Live)'}
+                    {getCourseTypeBadgeLabel(course.type)}
                   </span>
                 </div>
               </div>
@@ -165,11 +197,25 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="course-db-subject">{course.subject}</span>
                   <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 500 }}>
-                    {isOffline ? '📹 Tự học qua Video' : '🔴 Live trực tuyến theo lịch'}
+                    {isVideo ? '📹 Tự học qua Video' : '🔴 Live trực tuyến theo lịch'}
                   </span>
                 </div>
                 <h3 className="course-db-title" title={course.title}>{course.title}</h3>
                 <div className="course-db-price">{Number(course.price) === 0 ? 'Miễn phí' : formatVND(Number(course.price))}</div>
+                {isVideo && (pendingLessonsCount > 0 || rejectedLessonsCount > 0) && (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px', marginBottom: '4px' }}>
+                    {pendingLessonsCount > 0 && (
+                      <span style={{ fontSize: '11px', background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', borderRadius: '999px', padding: '1px 8px', fontWeight: 600 }}>
+                        ⏳ {pendingLessonsCount} video chờ duyệt
+                      </span>
+                    )}
+                    {rejectedLessonsCount > 0 && (
+                      <span style={{ fontSize: '11px', background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '999px', padding: '1px 8px', fontWeight: 600 }}>
+                        ✕ {rejectedLessonsCount} video bị từ chối
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <div className="course-db-meta" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                   <div>
@@ -179,9 +225,9 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                   <div style={{ display: 'flex', gap: '6px' }}>
                     <button
                       className="btn-secondary-db"
-                      style={{ padding: '5px 10px', fontSize: '12px', background: isOffline ? 'rgba(217, 119, 6, 0.1)' : 'rgba(99, 102, 241, 0.1)', color: isOffline ? '#d97706' : '#4f46e5', border: isOffline ? '1px solid rgba(217, 119, 6, 0.2)' : '1px solid rgba(99, 102, 241, 0.2)' }}
+                      style={{ padding: '5px 10px', fontSize: '12px', background: isVideo ? 'rgba(217, 119, 6, 0.1)' : 'rgba(99, 102, 241, 0.1)', color: isVideo ? '#d97706' : '#4f46e5', border: isVideo ? '1px solid rgba(217, 119, 6, 0.2)' : '1px solid rgba(99, 102, 241, 0.2)' }}
                       onClick={() => {
-                        if (isOffline) {
+                        if (isVideo) {
                           openLessonsModal(course);
                         } else {
                           openDocumentsModal(course);
@@ -189,7 +235,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                       }}
                       title="Quản lý các bài giảng video & tài liệu"
                     >
-                      <BookOpen size={13} /> {isOffline ? `Bài giảng (${lessonsCount})` : `Tài liệu (${course.documents?.length || 0})`}
+                      <BookOpen size={13} /> {isVideo ? `Bài giảng (${lessonsCount})` : `Tài liệu (${course.documents?.length || 0})`}
                     </button>
                     <button
                       className="btn-secondary-db"
@@ -217,6 +263,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           </div>
         )}
       </div>
+
+      <Pagination
+        currentPage={pagination.currentPage}
+        totalPages={pagination.totalPages}
+        onPageChange={setCurrentPage}
+      />
     </div>
   );
 };

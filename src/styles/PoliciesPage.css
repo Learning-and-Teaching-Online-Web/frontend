@@ -1,0 +1,237 @@
+.policies-page-wrapper {
+  background-color: #ffffff;
+  min-height: 75vh;
+}
+
+.policies-hero {
+  background: linear-gradient(135deg, #fff7ed 0%, #f8fafc 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 44px 0 36px;
+}
+
+.policies-hero-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.policies-version-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background-color: var(--primary-light);
+  color: var(--primary-hover);
+  border: 1px solid #fed7aa;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+
+.policies-updated-text {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.policies-hero-title {
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--text-dark);
+  margin: 0 0 10px;
+}
+
+.policies-hero-subtitle {
+  max-width: 780px;
+  font-size: 15px;
+  color: var(--text-muted);
+  line-height: 1.65;
+  margin: 0;
+}
+
+.policies-nav-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.policies-nav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background-color: #ffffff;
+  color: var(--text-main);
+  font-size: 14px;
+  font-weight: 600;
+  transition: var(--transition);
+}
+
+.policies-nav-tab:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.policies-nav-tab.active {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(255, 122, 61, 0.25);
+}
+
+.policies-body {
+  padding: 42px 0 72px;
+}
+
+.policies-constants-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+  margin-bottom: 34px;
+}
+
+.policies-constant-card {
+  background: var(--bg-light);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+
+.policies-constant-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  margin-bottom: 6px;
+}
+
+.policies-constant-value {
+  font-family: var(--outfit);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-dark);
+}
+
+.policies-constant-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
+.policies-fallback-notice {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+  margin-bottom: 24px;
+}
+
+.policies-sections-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+}
+
+.policies-section-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px 24px;
+  box-shadow: var(--shadow);
+}
+
+.policies-section-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.policies-section-index {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background-color: var(--primary-light);
+  color: var(--primary-hover);
+  font-family: var(--outfit);
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.policies-section-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-dark);
+}
+
+.policies-section-content {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text-main);
+}
+
+.policies-footer-cta {
+  margin-top: 36px;
+  padding: 22px 24px;
+  background: var(--bg-light);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.policies-cta-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.policies-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text-dark);
+}
+
+.policies-cta-btn.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.policies-cta-btn:hover {
+  opacity: 0.92;
+}
+
+@media (max-width: 768px) {
+  .policies-hero-title {
+    font-size: 26px;
+  }
+
+  .policies-section-card {
+    padding: 18px;
+  }
+}
+
