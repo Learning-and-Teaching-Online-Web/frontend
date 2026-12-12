@@ -166,6 +166,11 @@ export function getCourseDetailPermissions(params: {
   };
 }
 
+import {
+  resolveScheduleStatusBadge,
+  type ScheduleTimeCheckInput
+} from './scheduleStatusHelpers';
+
 export interface CourseScheduleStatusBadgeInfo {
   label: string;
   bg: string;
@@ -174,41 +179,27 @@ export interface CourseScheduleStatusBadgeInfo {
 }
 
 /**
- * Nhãn trạng thái buổi học trong lịch trình khóa Online (Đã học / Sắp tới / Đang học / Đã hủy).
+ * Nhãn trạng thái buổi học trong lịch trình khóa Online (Đã học / Đang học / Đã quá hạn / Sắp tới / Đã hủy).
  */
 export function getCourseScheduleStatusBadge(
-  status?: string | null
+  status?: string | null,
+  timeInput?: Omit<ScheduleTimeCheckInput, 'status'>
 ): CourseScheduleStatusBadgeInfo {
-  switch ((status || '').toLowerCase()) {
-    case 'completed':
-      return {
-        label: 'Đã học',
-        bg: '#f1f5f9',
-        color: '#334155',
-        border: '#cbd5e1'
-      };
-    case 'ongoing':
-      return {
-        label: 'Đang học',
-        bg: '#fff7ed',
-        color: '#c2410c',
-        border: '#fdba74'
-      };
-    case 'cancelled':
-      return {
-        label: 'Đã hủy',
-        bg: '#fef2f2',
-        color: '#b91c1c',
-        border: '#fecaca'
-      };
-    default:
-      return {
-        label: 'Sắp tới',
-        bg: '#eff6ff',
-        color: '#1d4ed8',
-        border: '#bfdbfe'
-      };
-  }
+  const badge = resolveScheduleStatusBadge({
+    status,
+    startTime: timeInput?.startTime,
+    endTime: timeInput?.endTime,
+    now: timeInput?.now,
+    upcomingLabel: 'Sắp tới',
+    completedLabel: 'Đã học'
+  });
+
+  return {
+    label: badge.label,
+    bg: badge.bg,
+    color: badge.color,
+    border: badge.border
+  };
 }
 
 /**

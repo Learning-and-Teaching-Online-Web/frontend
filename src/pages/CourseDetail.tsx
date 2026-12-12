@@ -996,7 +996,10 @@ const CourseDetail: React.FC = () => {
                       {course.schedules && course.schedules.length > 0 ? (
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
                           {course.schedules.map((sch: any, idx: number) => {
-                            const sessionBadge = getCourseScheduleStatusBadge(sch.status);
+                            const statusBadge = getCourseScheduleStatusBadge(sch.status, {
+                              startTime: sch.start_time,
+                              endTime: sch.end_time
+                            });
                             const attendanceRecord = sch.schedule_id
                               ? myAttendances[sch.schedule_id]
                               : undefined;
@@ -1009,10 +1012,10 @@ const CourseDetail: React.FC = () => {
                             return (
                               <div key={sch.schedule_id || idx} style={{ background: '#fff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '8px' }}>
                                 <div>
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
-                                    <span style={{ fontWeight: 600, color: '#334155' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                                    <div style={{ fontWeight: 600, color: '#334155' }}>
                                       Buổi {idx + 1}: {new Date(sch.start_time).toLocaleDateString('vi-VN')}
-                                    </span>
+                                    </div>
                                     <span
                                       data-testid="schedule-session-status-badge"
                                       style={{
@@ -1020,13 +1023,13 @@ const CourseDetail: React.FC = () => {
                                         fontWeight: 600,
                                         padding: '2px 8px',
                                         borderRadius: '999px',
-                                        background: sessionBadge.bg,
-                                        color: sessionBadge.color,
-                                        border: `1px solid ${sessionBadge.border}`,
+                                        background: statusBadge.bg,
+                                        color: statusBadge.color,
+                                        border: `1px solid ${statusBadge.border}`,
                                         whiteSpace: 'nowrap'
                                       }}
                                     >
-                                      {sessionBadge.label}
+                                      {statusBadge.label}
                                     </span>
                                   </div>
                                   <div style={{ color: 'var(--primary)', marginTop: '4px', fontWeight: 500 }}>

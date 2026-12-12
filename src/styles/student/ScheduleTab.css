@@ -110,6 +110,13 @@
   border: 1px solid #fecaca;
 }
 
+/* overdue (Vàng cam - vẫn cho phép vào học) */
+.status-badge.overdue {
+  background-color: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
 .empty-schedule-message {
   color: var(--text-muted);
   font-size: 14px;

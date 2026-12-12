@@ -19,12 +19,17 @@ import {
   formatStudyDuration,
   getAttendanceBadgeInfo
 } from '../../teacher/AttendanceModal';
+import {
+  resolveScheduleStatusBadge,
+  type ScheduleTimeCheckInput
+} from '../../../utils/scheduleStatusHelpers';
 import '../../../styles/student/ScheduleTab.css';
 
 export interface ScheduleTabProps {
   classSessions: ClassSession[];
   formatTime?: (isoString: string) => string;
   onJoinRoom?: (scheduleId: string) => void;
+  now?: Date;
 }
 
 /**
@@ -66,41 +71,50 @@ export function handleEnterRoomClick(
 
 /**
  * Helper ánh xạ trạng thái sang class badge và tiêu đề hiển thị tương ứng
- * - upcoming / scheduled: Xanh dương
+ * - upcoming / scheduled: Xanh dương (hoặc Vàng/Cam Đã quá hạn nếu đã qua giờ học)
  * - ongoing: Xanh lá
  * - completed: Xám
  * - cancelled: Đỏ
  */
-export const getStatusBadgeInfo = (status: string) => {
+export const getStatusBadgeInfo = (
+  status: string,
+  timeInput?: Omit<ScheduleTimeCheckInput, 'status'>
+) => {
   const normalized = status?.toLowerCase() || '';
-  switch (normalized) {
-    case 'upcoming':
-    case 'scheduled':
-      return {
-        className: 'status-badge upcoming',
-        text: 'Sắp diễn ra'
-      };
-    case 'ongoing':
-      return {
-        className: 'status-badge ongoing',
-        text: 'Đang học'
-      };
-    case 'completed':
-      return {
-        className: 'status-badge completed',
-        text: 'Đã kết thúc buổi'
-      };
-    case 'cancelled':
-      return {
-        className: 'status-badge cancelled',
-        text: 'Đã hủy'
-      };
-    default:
-      return {
-        className: `status-badge ${normalized || 'unknown'}`,
-        text: status || 'Chưa xác định'
-      };
+  if (
+    normalized &&
+    normalized !== 'upcoming' &&
+    normalized !== 'scheduled' &&
+    normalized !== 'ongoing' &&
+    normalized !== 'completed' &&
+    normalized !== 'cancelled'
+  ) {
+    return {
+      className: `status-badge ${normalized}`,
+      text: status
+    };
   }
+
+  if (!normalized && !timeInput?.startTime && !timeInput?.endTime) {
+    return {
+      className: 'status-badge unknown',
+      text: 'Chưa xác định'
+    };
+  }
+
+  const badge = resolveScheduleStatusBadge({
+    status,
+    startTime: timeInput?.startTime,
+    endTime: timeInput?.endTime,
+    now: timeInput?.now,
+    upcomingLabel: 'Sắp diễn ra',
+    completedLabel: 'Đã kết thúc buổi'
+  });
+
+  return {
+    className: `status-badge ${badge.cssClass}`,
+    text: badge.label
+  };
 };
 
 const defaultFormatTime = (isoString: string) => {
@@ -117,7 +131,8 @@ const defaultFormatTime = (isoString: string) => {
 export const ScheduleTab: React.FC<ScheduleTabProps> = ({
   classSessions = [],
   formatTime = defaultFormatTime,
-  onJoinRoom
+  onJoinRoom,
+  now
 }) => {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [statusFilter, setStatusFilter] = useState<ScheduleStatusFilter>('all');
@@ -299,7 +314,11 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({
             const isValidDate = !isNaN(sessionDate.getTime());
             const day = isValidDate ? sessionDate.getDate() : '--';
             const month = isValidDate ? `Thg ${sessionDate.getMonth() + 1}` : '--';
-            const badgeInfo = getStatusBadgeInfo(session.status);
+            const badgeInfo = getStatusBadgeInfo(session.status, {
+              startTime: session.startTime,
+              endTime: session.endTime,
+              now
+            });
             const { disabled: btnDisabled, label: btnLabel } = getEnterRoomButtonProps(session);
             const classroomRoute = getClassroomRoute(session);
             const targetScheduleId = session.schedule_id || session.session_id;
