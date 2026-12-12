@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/demoFixture';
 import { demoPause, loginViaUI } from '../helpers/uiHelpers';
 
 test.describe('Frontend Role Dashboards & Protected Routes', () => {

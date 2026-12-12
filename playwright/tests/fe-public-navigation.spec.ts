@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/demoFixture';
 import { demoPause } from '../helpers/uiHelpers';
 
 test.describe('Frontend Public Navigation & Pages', () => {

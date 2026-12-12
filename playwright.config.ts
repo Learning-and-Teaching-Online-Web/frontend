@@ -10,10 +10,13 @@ dotenv.config({ path: path.resolve(__dirname, 'playwright/.env.test') });
 
 const slowMo = Number(process.env.SLOW_MO ?? 800);
 const headless = process.env.HEADLESS === 'true';
+const isInteractiveDemo =
+  process.env.DEMO_HUD === 'true' || (process.env.DEMO_HUD !== 'false' && !headless);
 
 export default defineConfig({
   testDir: './playwright/tests',
-  timeout: 60_000,
+  // Khi chạy chế độ quan sát có nút Tạm dừng (headed), tắt timeout để người dùng dừng xem bao lâu cũng được
+  timeout: isInteractiveDemo ? 0 : 60_000,
   expect: {
     timeout: 10_000,
   },
