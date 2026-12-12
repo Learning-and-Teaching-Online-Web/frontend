@@ -15,6 +15,10 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Pagination } from '../../Pagination';
+import {
+  resolveScheduleStatusBadge,
+  type ScheduleTimeCheckInput
+} from '../../../utils/scheduleStatusHelpers';
 import { AttendanceModal, type AttendanceModalMode } from '../AttendanceModal';
 import { getTeacherScheduleAttendanceActions } from '../../../utils/attendanceHelpers';
 import {
@@ -26,6 +30,7 @@ import {
 interface SchedulesTabProps {
   classSessions?: any[];
   formatDateString: (s: string) => string;
+  now?: Date;
 }
 
 type StatusFilter = 'all' | 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
@@ -40,51 +45,18 @@ const VIETNAMESE_WEEKDAYS = [
   'Thứ 7'
 ];
 
-const getStatusBadge = (status?: string) => {
-  const normalized = (status || '').toLowerCase();
-  switch (normalized) {
-    case 'ongoing':
-      return {
-        label: 'Đang học',
-        bg: '#ecfdf5',
-        color: '#059669',
-        border: '#a7f3d0',
-        group: 'ongoing' as const
-      };
-    case 'upcoming':
-    case 'scheduled':
-      return {
-        label: 'Sắp diễn ra',
-        bg: '#eff6ff',
-        color: '#2563eb',
-        border: '#bfdbfe',
-        group: 'upcoming' as const
-      };
-    case 'completed':
-      return {
-        label: 'Đã kết thúc buổi',
-        bg: '#f3f4f6',
-        color: '#4b5563',
-        border: '#e5e7eb',
-        group: 'completed' as const
-      };
-    case 'cancelled':
-      return {
-        label: 'Đã hủy',
-        bg: '#fef2f2',
-        color: '#dc2626',
-        border: '#fecaca',
-        group: 'cancelled' as const
-      };
-    default:
-      return {
-        label: status || 'Chưa xác định',
-        bg: '#f1f5f9',
-        color: '#475569',
-        border: '#cbd5e1',
-        group: 'upcoming' as const
-      };
-  }
+const getStatusBadge = (
+  status?: string,
+  timeInput?: Omit<ScheduleTimeCheckInput, 'status'>
+) => {
+  return resolveScheduleStatusBadge({
+    status,
+    startTime: timeInput?.startTime,
+    endTime: timeInput?.endTime,
+    now: timeInput?.now,
+    upcomingLabel: 'Sắp diễn ra',
+    completedLabel: 'Đã kết thúc buổi'
+  });
 };
 
 const formatTimeOnly = (iso: string) => {
@@ -101,7 +73,8 @@ const isSameDay = (d1: Date, d2: Date) =>
 
 export const SchedulesTab: React.FC<SchedulesTabProps> = ({
   classSessions = [],
-  formatDateString
+  formatDateString,
+  now
 }) => {
   const [selectedCourse, setSelectedCourse] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -195,46 +168,83 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
     safeSessions.forEach((s) => {
       if (selectedCourse !== 'all' && s.course_title !== selectedCourse) return;
       counts.all += 1;
-      const badge = getStatusBadge(s.status);
+      const badge = getStatusBadge(s.status, {
+        startTime: s.scheduled_start,
+        endTime: s.scheduled_end,
+        now
+      });
       counts[badge.group] += 1;
     });
     return counts;
-  }, [safeSessions, selectedCourse]);
+  }, [safeSessions, selectedCourse, now]);
 
-  // Next active or upcoming session (for highlight banner)
+  // Next active or upcoming session (ongoing > future upcoming > overdue upcoming)
   const nextSession = useMemo(() => {
     const active = safeSessions.filter((s) => {
-      const g = getStatusBadge(s.status).group;
+      const g = getStatusBadge(s.status, {
+        startTime: s.scheduled_start,
+        endTime: s.scheduled_end,
+        now
+      }).group;
       return g === 'ongoing' || g === 'upcoming';
     });
     if (active.length === 0) return null;
 
+    const getPriority = (s: any) => {
+      const badge = getStatusBadge(s.status, {
+        startTime: s.scheduled_start,
+        endTime: s.scheduled_end,
+        now
+      });
+      if (badge.group === 'ongoing') return 0;
+      return badge.isOverdue ? 2 : 1;
+    };
+
     return [...active].sort((a, b) => {
-      const aOngoing = getStatusBadge(a.status).group === 'ongoing' ? 0 : 1;
-      const bOngoing = getStatusBadge(b.status).group === 'ongoing' ? 0 : 1;
-      if (aOngoing !== bOngoing) return aOngoing - bOngoing;
+      const priDiff = getPriority(a) - getPriority(b);
+      if (priDiff !== 0) return priDiff;
       return new Date(a.scheduled_start).getTime() - new Date(b.scheduled_start).getTime();
     })[0];
-  }, [safeSessions]);
+  }, [safeSessions, now]);
 
   // Filtered & chronologically sorted sessions
   const filteredSessions = useMemo(() => {
+    const getSortOrder = (s: any) => {
+      const badge = getStatusBadge(s.status, {
+        startTime: s.scheduled_start,
+        endTime: s.scheduled_end,
+        now
+      });
+      if (badge.group === 'ongoing') return 0;
+      if (badge.group === 'upcoming') return badge.isOverdue ? 2 : 1;
+      if (badge.group === 'completed') return 3;
+      return 4;
+    };
+
     return safeSessions
       .filter((s) => {
         if (selectedCourse !== 'all' && s.course_title !== selectedCourse) return false;
-        if (statusFilter !== 'all' && getStatusBadge(s.status).group !== statusFilter) return false;
+        if (
+          statusFilter !== 'all' &&
+          getStatusBadge(s.status, {
+            startTime: s.scheduled_start,
+            endTime: s.scheduled_end,
+            now
+          }).group !== statusFilter
+        ) {
+          return false;
+        }
         return true;
       })
       .sort((a, b) => {
-        const aGroup = getStatusBadge(a.status).group;
-        const bGroup = getStatusBadge(b.status).group;
-        const order: Record<string, number> = { ongoing: 0, upcoming: 1, completed: 2, cancelled: 3 };
-        if (order[aGroup] !== order[bGroup]) return order[aGroup] - order[bGroup];
+        const aOrder = getSortOrder(a);
+        const bOrder = getSortOrder(b);
+        if (aOrder !== bOrder) return aOrder - bOrder;
         const diff = new Date(a.scheduled_start).getTime() - new Date(b.scheduled_start).getTime();
-        // Completed/cancelled: newest first; upcoming/ongoing: earliest first
-        return aGroup === 'completed' || aGroup === 'cancelled' ? -diff : diff;
+        // Completed/cancelled/overdue: newest first; upcoming/ongoing: earliest first
+        return aOrder >= 2 ? -diff : diff;
       });
-  }, [safeSessions, selectedCourse, statusFilter]);
+  }, [safeSessions, selectedCourse, statusFilter, now]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -264,7 +274,11 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
     const weekday = isValid ? VIETNAMESE_WEEKDAYS[startDate.getDay()] : '';
     const isTodaySession = isValid && isSameDay(startDate, today);
 
-    const badge = getStatusBadge(session.status);
+    const badge = getStatusBadge(session.status, {
+      startTime: session.scheduled_start,
+      endTime: session.scheduled_end,
+      now
+    });
     const isJoinable = badge.group === 'upcoming' || badge.group === 'ongoing';
     const attendanceActions = getTeacherScheduleAttendanceActions(session.status);
     const studentLabel =
@@ -360,6 +374,7 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
         {/* Right: Status Badge + Action */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span
+            data-testid="teacher-schedule-status-badge"
             style={{
               padding: '5px 12px',
               borderRadius: '999px',
@@ -525,9 +540,16 @@ export const SchedulesTab: React.FC<SchedulesTabProps> = ({
                   }}
                 >
                   <Sparkles size={14} />
-                  {getStatusBadge(nextSession.status).group === 'ongoing'
-                    ? 'Buổi học đang diễn ra'
-                    : 'Buổi dạy tiếp theo'}
+                  {(() => {
+                    const nextBadge = getStatusBadge(nextSession.status, {
+                      startTime: nextSession.scheduled_start,
+                      endTime: nextSession.scheduled_end,
+                      now
+                    });
+                    if (nextBadge.group === 'ongoing') return 'Buổi học đang diễn ra';
+                    if (nextBadge.isOverdue) return 'Buổi dạy đã quá hạn (chưa hoàn thành)';
+                    return 'Buổi dạy tiếp theo';
+                  })()}
                 </span>
                 <div style={{ fontSize: '17px', fontWeight: 700 }}>
                   {nextSession.course_title} — {nextSession.title || 'Buổi học'}
