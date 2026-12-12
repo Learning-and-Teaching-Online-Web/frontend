@@ -15,7 +15,8 @@ export interface ApiResponse<T> {
 export interface GenerateAiQuizPayload {
   courseId: string;
   lessonId?: string;
-  topic: string;
+  lessonIds?: string[];
+  topic?: string;
   difficulty: QuizDifficulty;
   numQuestions: number;
   courseTitle?: string;
@@ -35,6 +36,13 @@ export interface GeneratedQuizQuestion {
   question_text: string;
   question_type?: string;
   explanation?: string | null;
+  source_lesson_id?: string | null;
+  source_lesson?: {
+    lesson_id: string;
+    title: string;
+    order_index: number;
+  } | null;
+  source_timestamp_seconds?: number | null;
   points?: number;
   order_index: number;
   options: GeneratedQuizOption[];
@@ -63,6 +71,10 @@ export interface QuestionScoringDetail {
   points_earned: number;
   max_points: number;
   explanation?: string | null;
+  source_lesson_id?: string | null;
+  source_lesson_title?: string | null;
+  source_lesson_order_index?: number | null;
+  source_timestamp_seconds?: number | null;
 }
 
 export interface SubmittedAttemptRecord {
@@ -92,10 +104,15 @@ export interface EnrichedScoringDetail extends QuestionScoringDetail {
   selected_option_content: string | null;
   correct_option_content: string;
   explanation: string;
+  source_lesson_id: string | null;
+  source_lesson_title: string | null;
+  source_lesson_order_index: number | null;
+  source_timestamp_seconds: number | null;
 }
 
 export interface EnrichedSubmitQuizResult extends SubmitQuizResult {
   quizTitle: string;
+  courseId?: string;
   enrichedDetails: EnrichedScoringDetail[];
 }
 
@@ -111,6 +128,10 @@ export interface AttemptQuestionDetail {
   question_text: string;
   question_type: string;
   explanation: string | null;
+  source_lesson_id?: string | null;
+  source_lesson_title?: string | null;
+  source_lesson_order_index?: number | null;
+  source_timestamp_seconds?: number | null;
   points: number;
   order_index: number;
   selected_option_id: string | null;
@@ -144,6 +165,7 @@ export function mapSubmitResultToModalData(
   return {
     attempt_id: enriched.attempt.attempt_id,
     quiz_id: enriched.attempt.quiz_id,
+    course_id: enriched.courseId,
     quiz_title: enriched.quizTitle,
     score: enriched.score,
     total_points: enriched.total_points,
@@ -157,6 +179,10 @@ export function mapSubmitResultToModalData(
       question_id: detail.question_id,
       question_text: detail.question_text,
       explanation: detail.explanation,
+      source_lesson_id: detail.source_lesson_id ?? null,
+      source_lesson_title: detail.source_lesson_title ?? null,
+      source_lesson_order_index: detail.source_lesson_order_index ?? null,
+      source_timestamp_seconds: detail.source_timestamp_seconds ?? null,
       selected_option_id: detail.selected_option_id,
       correct_option_id: detail.correct_option_id,
       selected_option_content: detail.selected_option_content,
@@ -175,6 +201,7 @@ export function mapAttemptDetailToModalData(
   return {
     attempt_id: detail.attempt_id,
     quiz_id: detail.quiz_id,
+    course_id: detail.course_id,
     quiz_title: detail.quiz_title,
     course_title: detail.course_title,
     score: detail.score,
@@ -189,6 +216,10 @@ export function mapAttemptDetailToModalData(
       question_id: q.question_id,
       question_text: q.question_text,
       explanation: q.explanation,
+      source_lesson_id: q.source_lesson_id ?? null,
+      source_lesson_title: q.source_lesson_title ?? null,
+      source_lesson_order_index: q.source_lesson_order_index ?? null,
+      source_timestamp_seconds: q.source_timestamp_seconds ?? null,
       selected_option_id: q.selected_option_id,
       correct_option_id: q.correct_option_id,
       is_correct: q.is_correct,
@@ -202,7 +233,7 @@ export function mapAttemptDetailToModalData(
  */
 export function buildEnrichedSubmitResult(
   submitResult: SubmitQuizResult,
-  quizData?: Pick<GeneratedQuizData, 'title' | 'questions'> | null
+  quizData?: Pick<GeneratedQuizData, 'title' | 'questions' | 'course_id'> | null
 ): EnrichedSubmitQuizResult {
   const questionMap = new Map<string, GeneratedQuizQuestion>();
   if (quizData) {
@@ -228,13 +259,22 @@ export function buildEnrichedSubmitResult(
       explanation:
         detail.explanation ||
         matchedQuestion?.explanation ||
-        'Chưa có giải thích chi tiết cho câu hỏi này.'
+        'Chưa có giải thích chi tiết cho câu hỏi này.',
+      source_lesson_id:
+        detail.source_lesson_id ?? matchedQuestion?.source_lesson_id ?? null,
+      source_lesson_title:
+        detail.source_lesson_title ?? matchedQuestion?.source_lesson?.title ?? null,
+      source_lesson_order_index:
+        detail.source_lesson_order_index ?? matchedQuestion?.source_lesson?.order_index ?? null,
+      source_timestamp_seconds:
+        detail.source_timestamp_seconds ?? matchedQuestion?.source_timestamp_seconds ?? null
     };
   });
 
   return {
     ...submitResult,
     quizTitle: quizData?.title || 'Bài kiểm tra AI',
+    courseId: quizData?.course_id,
     enrichedDetails
   };
 }
