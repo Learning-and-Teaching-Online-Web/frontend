@@ -1,16 +1,19 @@
 import { Page, expect } from '@playwright/test';
+import { activatePage, interruptibleWait } from './demoControl';
 
 export const DEMO_PAUSE_MS = Number(process.env.DEMO_PAUSE ?? 1200);
 
 /**
  * Tạm dừng nhẹ để người dùng kịp quan sát UI trên trình duyệt.
+ * Đồng thời tự động đưa cửa sổ Chrome hiện tại lên đầu và tôn trọng nút Tạm dừng.
  */
 export async function demoPause(page: Page, label?: string, ms: number = DEMO_PAUSE_MS): Promise<void> {
   if (label) {
     console.log(`[UI-STEP] ${label}`);
   }
+  await activatePage(page, label);
   if (ms > 0) {
-    await page.waitForTimeout(ms);
+    await interruptibleWait(page, ms);
   }
 }
 
@@ -18,6 +21,7 @@ export async function demoPause(page: Page, label?: string, ms: number = DEMO_PA
  * Đăng nhập qua giao diện /auth với email và mật khẩu.
  */
 export async function loginViaUI(page: Page, email: string, password: string): Promise<void> {
+  await activatePage(page, `Đăng nhập với ${email}`);
   await page.goto('/auth');
   await expect(page.getByRole('heading', { name: 'Đăng nhập', level: 2 })).toBeVisible();
 

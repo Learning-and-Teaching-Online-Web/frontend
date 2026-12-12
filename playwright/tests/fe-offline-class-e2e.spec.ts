@@ -1,5 +1,11 @@
-import { test, expect, BrowserContext, Page } from '@playwright/test';
+import { test, expect, Browser, BrowserContext, Page } from '@playwright/test';
 import { demoPause, loginViaUI } from '../helpers/uiHelpers';
+import {
+  activatePage,
+  attachDemoControl,
+  DemoPageMeta,
+  isInteractiveDemoEnabled,
+} from '../helpers/demoControl';
 import {
   cleanupTestClassRequests,
   getClassRequestByCode,
@@ -32,13 +38,16 @@ interface CreatedClassInfo {
 }
 
 async function openRoleContext(
-  browser: any,
+  browser: Browser,
   email: string,
-  password: string
+  password: string,
+  roleMeta: DemoPageMeta
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext();
   const page = await context.newPage();
   page.on('dialog', (dialog) => dialog.accept());
+  await attachDemoControl(page, roleMeta);
+  await activatePage(page, `${roleMeta.roleLabel}: Đăng nhập ${email}`);
   await loginViaUI(page, email, password);
   await page.waitForURL((url) => !url.pathname.startsWith('/auth'), { timeout: 20_000 });
   return { context, page };
@@ -183,7 +192,7 @@ async function applyToClassAsTutor(tutorPage: Page, requestId: string) {
 }
 
 test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòng đời Lớp học Offline', () => {
-  test.setTimeout(120_000);
+  test.setTimeout(isInteractiveDemoEnabled() ? 0 : 120_000);
 
   let studentCtx: BrowserContext;
   let studentPage: Page;
@@ -207,11 +216,26 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   test.beforeAll(async ({ browser }) => {
     cleanupTestClassRequests(PREFIX);
 
-    ({ context: studentCtx, page: studentPage } = await openRoleContext(browser, STUDENT_EMAIL, STUDENT_PASSWORD));
-    ({ context: tutorACtx, page: tutorAPage } = await openRoleContext(browser, TUTOR_A_EMAIL, TUTOR_A_PASSWORD));
-    ({ context: tutorBCtx, page: tutorBPage } = await openRoleContext(browser, TUTOR_B_EMAIL, TUTOR_B_PASSWORD));
-    ({ context: pendingCtx, page: pendingPage } = await openRoleContext(browser, PENDING_TUTOR_EMAIL, PENDING_TUTOR_PASSWORD));
-    ({ context: adminCtx, page: adminPage } = await openRoleContext(browser, ADMIN_EMAIL, ADMIN_PASSWORD));
+    ({ context: studentCtx, page: studentPage } = await openRoleContext(browser, STUDENT_EMAIL, STUDENT_PASSWORD, {
+      roleLabel: 'HỌC VIÊN',
+      roleColor: '#2563eb',
+    }));
+    ({ context: tutorACtx, page: tutorAPage } = await openRoleContext(browser, TUTOR_A_EMAIL, TUTOR_A_PASSWORD, {
+      roleLabel: 'GIA SƯ A',
+      roleColor: '#7c3aed',
+    }));
+    ({ context: tutorBCtx, page: tutorBPage } = await openRoleContext(browser, TUTOR_B_EMAIL, TUTOR_B_PASSWORD, {
+      roleLabel: 'GIA SƯ B',
+      roleColor: '#0d9488',
+    }));
+    ({ context: pendingCtx, page: pendingPage } = await openRoleContext(browser, PENDING_TUTOR_EMAIL, PENDING_TUTOR_PASSWORD, {
+      roleLabel: 'GIA SƯ PENDING',
+      roleColor: '#d97706',
+    }));
+    ({ context: adminCtx, page: adminPage } = await openRoleContext(browser, ADMIN_EMAIL, ADMIN_PASSWORD, {
+      roleLabel: 'ADMIN',
+      roleColor: '#dc2626',
+    }));
 
     studentBalanceBefore = getWalletBalance(STUDENT_EMAIL);
     tutorABalanceBefore = getWalletBalance(TUTOR_A_EMAIL);
@@ -232,6 +256,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   // GIAI ĐOẠN 1: Học viên đăng ký mở lớp Offline
   // ─────────────────────────────────────────────
   test('P1-Stage1 (Case 1.1 - 1.3): Học viên tạo lớp tự do, lớp chỉ định, xem và cập nhật yêu cầu', async () => {
+    await activatePage(studentPage, 'Stage 1 — Học viên tạo lớp tự do');
     classOpen = await createClassRequestViaUI(studentPage, {
       studentName: `${PREFIX} Open`,
       price: '2000000',
@@ -291,6 +316,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   // ─────────────────────────────────────────────
   test('P1-Stage2 (Case 2.1 - 2.3): Admin xem danh sách, duyệt mở lớp và từ chối lớp', async () => {
     // Case 2.1 & 2.2: Duyệt Class_Open -> OPEN
+    await activatePage(adminPage, 'Stage 2 — Admin duyệt mở lớp tự do');
     const openRow = await adminSearchClassRow(adminPage, classOpen.classCode);
     const [approveOpenRes] = await Promise.all([
       adminPage.waitForResponse((r) => r.url().includes(`/admin/class-requests/${classOpen.requestId}/approve-open`) && r.request().method() === 'PATCH'),
@@ -335,6 +361,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   // ─────────────────────────────────────────────
   test('P1-Stage3 (Case 3.1 - 3.3): Gia sư xem chi tiết, ứng tuyển, kiểm tra chặn 403 và phản hồi lời mời', async () => {
     // Case 3.2 (nhánh chưa duyệt): Pending tutor bị chặn trên UI & API trả về 403
+    await activatePage(pendingPage, 'Stage 3 — Gia sư Pending bị chặn ứng tuyển (403)');
     await pendingPage.goto(`/lop-hoc-moi/${classOpen.requestId}`);
     await expect(pendingPage.getByRole('button', { name: /TÀI KHOẢN CHƯA ĐƯỢC DUYỆT/i })).toBeDisabled();
 
@@ -376,6 +403,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   // GIAI ĐOẠN 4: Admin chọn Gia sư & Giao lớp (Escrow 48h)
   // ─────────────────────────────────────────────
   test('P2-Stage4 (Case 4.1): Admin giao lớp cho Gia sư A -> WAITING_PAYMENT + 48h deadline', async () => {
+    await activatePage(adminPage, 'Stage 4 — Admin giao lớp cho Gia sư A');
     const openRow = await adminSearchClassRow(adminPage, classOpen.classCode);
     await openRow.getByRole('button', { name: /Giao Lớp/i }).click();
 
@@ -398,6 +426,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   // ─────────────────────────────────────────────
   test('P2-Stage5 (Case 5.1 - 5.3): Đóng phí nhận lớp, nộp học phí kích hoạt ACTIVE và hủy nhận lớp hoàn tiền', async () => {
     // Case 5.1: Tutor A đóng phí nhận lớp (35% của 2.000.000 = 700.000)
+    await activatePage(tutorAPage, 'Stage 5 — Gia sư A đóng phí nhận lớp');
     await tutorOpenOfflineTab(tutorAPage);
     const payCard = tutorAPage.locator('div').filter({ hasText: classOpen.classCode }).filter({ has: tutorAPage.getByRole('button', { name: /Thanh toán phí & Nhận lớp/i }) }).last();
     await expect(payCard).toBeVisible({ timeout: 15_000 });
@@ -464,6 +493,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
   // GIAI ĐOẠN 6: Quá hạn thanh toán 48h (Auto-expiration)
   // ─────────────────────────────────────────────
   test('P2-Stage6 (Case 6.1): Quá hạn thanh toán 48h -> hoàn tiền học viên và đưa lớp về OPEN', async () => {
+    await activatePage(tutorBPage, 'Stage 6 — Gia sư B ứng tuyển lớp để test quá hạn 48h');
     await applyToClassAsTutor(tutorBPage, classDirect.requestId);
     const directRow = await adminSearchClassRow(adminPage, classDirect.classCode);
     await directRow.getByRole('button', { name: /Giao Lớp/i }).click();
@@ -505,6 +535,7 @@ test.describe.serial('[TEST-OFFLINE-P1 & P2] Kiểm thử UI E2E toàn bộ vòn
     const tutorBalStart7 = getWalletBalance(TUTOR_A_EMAIL);
 
     // Case 7.1: Student tạo khiếu nại trong 7 ngày trên classOpen (ACTIVE)
+    await activatePage(studentPage, 'Stage 7 — Học viên tạo khiếu nại hoàn tiền');
     await studentOpenOfflineTab(studentPage);
     await studentPage.getByRole('button', { name: /Lớp đã giao/i }).click();
     const activeCard = await findCardWithButton(studentPage, classOpen.classCode, /Yêu cầu hủy lớp \/ Hoàn tiền/i);
