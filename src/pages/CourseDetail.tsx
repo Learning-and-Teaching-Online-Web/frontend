@@ -54,8 +54,11 @@ const CourseDetail: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
+  const lessonIdParam = searchParams.get('lessonId');
+  const timeParam = searchParams.get('t');
   const [activeTab, setActiveTab] = useState<CourseDetailTab>(() => resolveCourseDetailTab(tabParam));
   const autoScrolledTabKeyRef = useRef<string | null>(null);
+  const autoOpenedLessonKeyRef = useRef<string | null>(null);
   const [course, setCourse] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
@@ -127,6 +130,26 @@ const CourseDetail: React.FC = () => {
     isAuthor,
     isAdmin
   });
+  useEffect(() => {
+    if (!lessonIdParam || !course || !hasLessonAccess) return;
+    const key = `${course.course_id}:${lessonIdParam}:${timeParam || '0'}`;
+    if (autoOpenedLessonKeyRef.current === key) return;
+
+    const curriculumList = Array.isArray(course.curriculum) ? course.curriculum : [];
+    const targetLesson = curriculumList.find(
+      (item: any) => String(item.id || item.lesson_id || '') === lessonIdParam
+    );
+    if (!targetLesson) return;
+
+    autoOpenedLessonKeyRef.current = key;
+    const parsedTime = timeParam && Number.isFinite(Number(timeParam)) ? Math.max(0, Math.floor(Number(timeParam))) : 0;
+    setActiveTab('curriculum');
+    setSelectedLessonModal({
+      ...targetLesson,
+      initialTimeSeconds: parsedTime
+    });
+  }, [course, lessonIdParam, timeParam, hasLessonAccess]);
+
   const { qaComments, reviewComments, averageRating } = splitCourseComments(
     commentsList,
     course?.rating || 0
@@ -2012,6 +2035,7 @@ const CourseDetail: React.FC = () => {
                 lessonId={modalLessonId}
                 title={selectedLessonModal.title}
                 videoUrl={selectedLessonModal.url}
+                initialTimeSeconds={selectedLessonModal.initialTimeSeconds}
                 canTrackProgress={isStudentProgressEligible}
                 onLiveStatsChange={(watchedSeconds, durationSeconds) => {
                   setLiveModalWatchStats({ lessonId: modalLessonId, watchedSeconds, durationSeconds });

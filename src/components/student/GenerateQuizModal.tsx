@@ -1,8 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, X, BookOpen, Layers, Hash, AlertCircle } from 'lucide-react';
+import { Sparkles, X, BookOpen, Layers, Hash, AlertCircle, Video, CheckSquare, Square } from 'lucide-react';
 import type { EnrolledCourse } from '../../data/mockStudentData';
+import { courseApi } from '../../services/courseApi';
 
 export type QuizDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface CourseLessonOptionItem {
+  lesson_id: string;
+  title: string;
+  order_index?: number;
+  summary_status?: string;
+  has_ai_summary?: boolean;
+  has_transcript?: boolean;
+  description?: string | null;
+}
 
 export interface GenerateQuizFormData {
   topic: string;
@@ -10,6 +21,7 @@ export interface GenerateQuizFormData {
   numQuestions: number;
   courseId?: string;
   lessonId?: string;
+  lessonIds?: string[];
 }
 
 export interface GenerateQuizValidationResult {
@@ -39,7 +51,11 @@ export function validateGenerateQuizForm(
   data: Partial<GenerateQuizFormData>
 ): GenerateQuizValidationResult {
   const topic = (data.topic || '').trim();
-  if (!topic) {
+  const hasSelectedLessons =
+    (Array.isArray(data.lessonIds) && data.lessonIds.length > 0) ||
+    Boolean(typeof data.lessonId === 'string' && data.lessonId.trim());
+
+  if (!topic && !hasSelectedLessons) {
     return {
       valid: false,
       error: 'Vui lòng nhập chủ đề bài kiểm tra'
@@ -91,6 +107,11 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
   const [numQuestions, setNumQuestions] = useState<number>(5);
   const [courseId, setCourseId] = useState<string>(initialCourseId || courses[0]?.course_id || '');
   const [lessonId, setLessonId] = useState<string>(initialLessonId);
+  const [courseLessons, setCourseLessons] = useState<CourseLessonOptionItem[]>([]);
+  const [selectedLessonIds, setSelectedLessonIds] = useState<string[]>(
+    initialLessonId ? [initialLessonId] : []
+  );
+  const [loadingLessons, setLoadingLessons] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -101,27 +122,113 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
       setNumQuestions(5);
       setCourseId((prev) => initialCourseId || prev || courses[0]?.course_id || '');
       setLessonId(initialLessonId);
+      setSelectedLessonIds(initialLessonId ? [initialLessonId] : []);
       setErrorMsg('');
     }
   }, [isOpen, initialTopic, initialCourseId, initialLessonId, courses]);
+
+  useEffect(() => {
+    if (!isOpen || !courseId) {
+      setCourseLessons([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingLessons(true);
+    courseApi
+      .getDetail(courseId)
+      .then((res: any) => {
+        if (cancelled) return;
+        const rawLessons = Array.isArray(res?.data?.lessons) ? res.data.lessons : [];
+        const mapped: CourseLessonOptionItem[] = rawLessons
+          .map((l: any, idx: number) => ({
+            lesson_id: String(l.lesson_id || l.id || ''),
+            title: String(l.title || `Bài giảng ${idx + 1}`),
+            order_index: typeof l.order_index === 'number' ? l.order_index : idx + 1,
+            summary_status: typeof l.summary_status === 'string' ? l.summary_status : 'none',
+            has_ai_summary: Boolean(l.has_ai_summary || l.ai_summary || l.summary_status === 'completed'),
+            has_transcript: Boolean(l.has_transcript || (typeof l.transcript === 'string' && l.transcript.trim())),
+            description: typeof l.description === 'string' ? l.description : null
+          }))
+          .filter((l: CourseLessonOptionItem) => Boolean(l.lesson_id));
+
+        setCourseLessons(mapped);
+        setSelectedLessonIds((prev) => {
+          if (initialLessonId && (!initialCourseId || courseId === initialCourseId)) {
+            return mapped.some((l) => l.lesson_id === initialLessonId) ? [initialLessonId] : prev;
+          }
+          const readyIds = mapped
+            .filter((l) => l.has_ai_summary || l.has_transcript || Boolean(l.description?.trim()))
+            .map((l) => l.lesson_id);
+          return readyIds.length > 0 ? readyIds : mapped.map((l) => l.lesson_id);
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCourseLessons([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingLessons(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, courseId, initialCourseId, initialLessonId]);
 
   if (!isOpen) return null;
 
   const effectiveLoading = isLoading || submitting;
   const activeLessonId =
     lessonId && (!initialCourseId || courseId === initialCourseId) ? lessonId : undefined;
+  const effectiveLessonIds =
+    selectedLessonIds.length > 0
+      ? selectedLessonIds
+      : activeLessonId
+        ? [activeLessonId]
+        : [];
+  const hasSelectedLessons = effectiveLessonIds.length > 0;
   const formData: GenerateQuizFormData = {
     topic: topic.trim(),
     difficulty,
     numQuestions,
     courseId: courseId || undefined,
-    ...(activeLessonId ? { lessonId: activeLessonId } : {})
+    ...(effectiveLessonIds.length === 1 ? { lessonId: effectiveLessonIds[0] } : {}),
+    ...(effectiveLessonIds.length > 0 ? { lessonIds: effectiveLessonIds } : {})
   };
   const canSubmit = isGenerateQuizSubmitEnabled(formData, effectiveLoading);
 
+  const toggleLessonSelection = (id: string) => {
+    setSelectedLessonIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      if (next.length > 0 || topic.trim()) {
+        setErrorMsg('');
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAllLessons = () => {
+    const readyLessons = courseLessons.filter(
+      (l) => l.has_ai_summary || l.has_transcript || Boolean(l.description?.trim())
+    );
+    const targetPool = readyLessons.length > 0 ? readyLessons : courseLessons;
+    const allSelected =
+      targetPool.length > 0 && targetPool.every((l) => selectedLessonIds.includes(l.lesson_id));
+    if (allSelected) {
+      setSelectedLessonIds([]);
+    } else {
+      setSelectedLessonIds(targetPool.map((l) => l.lesson_id));
+      setErrorMsg('');
+    }
+  };
+
   const handleTopicChange = (value: string) => {
     setTopic(value);
-    if (value.trim()) {
+    if (value.trim() || hasSelectedLessons) {
       setErrorMsg('');
     } else {
       setErrorMsg('Vui lòng nhập chủ đề bài kiểm tra');
@@ -228,7 +335,7 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
 
         <form onSubmit={handleSubmit}>
           {/* Lesson AI Summary Context Banner [FE-SUM-02] */}
-          {activeLessonId && (
+          {(activeLessonId || courseLessons.length > 0) && (
             <div
               data-testid="lesson-quiz-context-banner"
               style={{
@@ -242,8 +349,18 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
                 lineHeight: 1.5
               }}
             >
-              ✨ Câu hỏi trắc nghiệm sẽ được tạo bám sát <strong>Tóm tắt AI</strong> của bài học:{' '}
-              <strong>{initialLessonTitle || topic || 'Bài giảng đã chọn'}</strong>
+              {effectiveLessonIds.length > 0 ? (
+                <>
+                  ✨ Câu hỏi sẽ bám sát <strong>Nội dung video đầy đủ (Transcript)</strong> và{' '}
+                  <strong>Tóm tắt AI</strong> của <strong>{effectiveLessonIds.length}</strong> bài giảng
+                  video đã chọn, đồng thời chỉ rõ <strong>video nào, giây thứ mấy</strong> khi xem đáp án.
+                </>
+              ) : (
+                <>
+                  ✨ Câu hỏi trắc nghiệm sẽ được tạo bám sát <strong>Tóm tắt AI</strong> của bài học:{' '}
+                  <strong>{initialLessonTitle || topic || 'Bài giảng đã chọn'}</strong>
+                </>
+              )}
             </div>
           )}
 
@@ -299,6 +416,140 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
             </div>
           )}
 
+          {/* Video Lessons Selection */}
+          {courseId && (loadingLessons || courseLessons.length > 0) && (
+            <div style={{ marginBottom: '18px' }} data-testid="lesson-selection-section">
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '8px'
+                }}
+              >
+                <label
+                  style={{
+                    fontSize: '13px',
+                    color: '#cbd5e1',
+                    fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Video size={15} color="#818cf8" />
+                  Bài giảng video làm nguồn câu hỏi ({selectedLessonIds.length}/{courseLessons.length})
+                </label>
+                {courseLessons.length > 1 && (
+                  <button
+                    type="button"
+                    data-testid="btn-toggle-all-lessons"
+                    onClick={handleToggleAllLessons}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#a5b4fc',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0
+                    }}
+                  >
+                    {selectedLessonIds.length === courseLessons.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                  </button>
+                )}
+              </div>
+
+              {loadingLessons ? (
+                <div style={{ fontSize: '12.5px', color: '#94a3b8', padding: '8px 0' }}>
+                  Đang tải danh sách bài giảng video...
+                </div>
+              ) : (
+                <div
+                  style={{
+                    maxHeight: '150px',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    padding: '8px',
+                    borderRadius: '10px',
+                    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+                    border: '1px solid rgba(255, 255, 255, 0.1)'
+                  }}
+                >
+                  {courseLessons.map((lesson, idx) => {
+                    const checked = selectedLessonIds.includes(lesson.lesson_id);
+                    return (
+                      <button
+                        key={lesson.lesson_id}
+                        type="button"
+                        data-testid={`lesson-checkbox-${lesson.lesson_id}`}
+                        onClick={() => toggleLessonSelection(lesson.lesson_id)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '7px 10px',
+                          borderRadius: '8px',
+                          border: checked
+                            ? '1px solid rgba(129, 140, 248, 0.5)'
+                            : '1px solid transparent',
+                          backgroundColor: checked
+                            ? 'rgba(99, 102, 241, 0.16)'
+                            : 'rgba(255, 255, 255, 0.03)',
+                          color: '#f8fafc',
+                          fontSize: '13px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                          {checked ? (
+                            <CheckSquare size={15} color="#818cf8" style={{ flexShrink: 0 }} />
+                          ) : (
+                            <Square size={15} color="#64748b" style={{ flexShrink: 0 }} />
+                          )}
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {/^\s*bài\s+\d+/i.test(lesson.title)
+                              ? lesson.title
+                              : `Bài ${lesson.order_index ?? idx + 1}: ${lesson.title}`}
+                          </span>
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            flexShrink: 0,
+                            backgroundColor: lesson.has_transcript
+                              ? 'rgba(34, 197, 94, 0.15)'
+                              : lesson.has_ai_summary
+                                ? 'rgba(56, 189, 248, 0.15)'
+                                : 'rgba(245, 158, 11, 0.15)',
+                            color: lesson.has_transcript
+                              ? '#86efac'
+                              : lesson.has_ai_summary
+                                ? '#7dd3fc'
+                                : '#fcd34d'
+                          }}
+                        >
+                          {lesson.has_transcript
+                            ? 'Đầy đủ nội dung video'
+                            : lesson.has_ai_summary
+                              ? 'Chỉ có Tóm tắt AI'
+                              : 'Chưa trích xuất nội dung'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Topic */}
           <div style={{ marginBottom: '18px' }}>
             <label
@@ -310,16 +561,25 @@ export const GenerateQuizModal: React.FC<GenerateQuizModalProps> = ({
                 marginBottom: '8px'
               }}
             >
-              Chủ đề bài kiểm tra <span style={{ color: '#f87171' }}>*</span>
+              {hasSelectedLessons
+                ? 'Chủ đề / Trọng tâm thêm (tùy chọn)'
+                : 'Chủ đề bài kiểm tra '}
+              {!hasSelectedLessons && <span style={{ color: '#f87171' }}>*</span>}
             </label>
             <input
               type="text"
               data-testid="input-quiz-topic"
-              placeholder="VD: React Hooks, Giải tích Đạo hàm, Thì hiện tại hoàn thành..."
+              placeholder={
+                hasSelectedLessons
+                  ? 'Để trống nếu muốn hỏi toàn bộ nội dung bài giảng đã chọn...'
+                  : 'VD: React Hooks, Giải tích Đạo hàm, Thì hiện tại hoàn thành...'
+              }
               value={topic}
               onChange={(e) => handleTopicChange(e.target.value)}
               onBlur={() => {
-                if (!topic.trim()) setErrorMsg('Vui lòng nhập chủ đề bài kiểm tra');
+                if (!topic.trim() && !hasSelectedLessons) {
+                  setErrorMsg('Vui lòng nhập chủ đề bài kiểm tra');
+                }
               }}
               style={{
                 width: '100%',

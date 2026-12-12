@@ -17,7 +17,10 @@ vi.mock('lucide-react', () => ({
   BookOpen: () => null,
   Layers: () => null,
   Hash: () => null,
-  AlertCircle: () => null
+  AlertCircle: () => null,
+  Video: () => null,
+  CheckSquare: () => null,
+  Square: () => null
 }));
 
 const baseProps = {
@@ -113,6 +116,24 @@ describe('GenerateQuizModal – Validate Form [FE-D07]', () => {
       expect(
         isGenerateQuizSubmitEnabled({ topic: '   ', difficulty: 'hard', numQuestions: 10 })
       ).toBe(false);
+    });
+
+    it('Cho phép bỏ trống Chủ đề khi đã chọn ít nhất 1 bài giảng video (lessonIds)', () => {
+      const withLessonsValidation = validateGenerateQuizForm({
+        topic: '',
+        lessonIds: ['lesson-cpp-1', 'lesson-cpp-2', 'lesson-cpp-3', 'lesson-cpp-4'],
+        difficulty: 'medium',
+        numQuestions: 10
+      });
+      expect(withLessonsValidation.valid).toBe(true);
+      expect(
+        isGenerateQuizSubmitEnabled({
+          topic: '',
+          lessonIds: ['lesson-cpp-1', 'lesson-cpp-2'],
+          difficulty: 'medium',
+          numQuestions: 5
+        })
+      ).toBe(true);
     });
 
     it('Render Modal mặc định khi chưa nhập Chủ đề ➜ nút "Bắt đầu sinh đề" bị disabled', () => {
