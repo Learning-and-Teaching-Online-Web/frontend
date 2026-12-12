@@ -207,7 +207,10 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
       const response = await quizApi.generateQuiz({
         courseId,
         ...(data.lessonId ? { lessonId: data.lessonId } : {}),
-        topic: data.topic,
+        ...(Array.isArray(data.lessonIds) && data.lessonIds.length > 0
+          ? { lessonIds: data.lessonIds }
+          : {}),
+        ...(data.topic ? { topic: data.topic } : {}),
         difficulty: data.difficulty,
         numQuestions: data.numQuestions,
         courseTitle: selectedCourse?.title

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, CheckCircle2, Trophy, X, XCircle } from 'lucide-react';
+import { Bot, CheckCircle2, Clock, ExternalLink, Trophy, Video, X, XCircle } from 'lucide-react';
 
 export interface QuizResultOptionItem {
   option_id: string;
@@ -12,6 +12,10 @@ export interface QuizResultQuestionItem {
   question_id: string;
   question_text: string;
   explanation?: string | null;
+  source_lesson_id?: string | null;
+  source_lesson_title?: string | null;
+  source_lesson_order_index?: number | null;
+  source_timestamp_seconds?: number | null;
   selected_option_id: string | null;
   correct_option_id: string | null;
   selected_option_content?: string | null;
@@ -23,6 +27,7 @@ export interface QuizResultQuestionItem {
 export interface QuizResultData {
   attempt_id?: string;
   quiz_id?: string;
+  course_id?: string;
   quiz_title: string;
   course_title?: string;
   score: number;
@@ -34,6 +39,18 @@ export interface QuizResultData {
   duration_seconds?: number | null;
   completed_at?: string | null;
   questions: QuizResultQuestionItem[];
+}
+
+export function formatVideoTimestamp(seconds: number): string {
+  const safeSeconds = Math.max(0, Math.floor(seconds));
+  const hrs = Math.floor(safeSeconds / 3600);
+  const mins = Math.floor((safeSeconds % 3600) / 60);
+  const secs = safeSeconds % 60;
+  const formatted =
+    hrs > 0
+      ? `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+      : `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  return `${formatted} (giây thứ ${safeSeconds})`;
 }
 
 export interface QuizResultModalProps {
@@ -298,14 +315,100 @@ export const QuizResultModal: React.FC<QuizResultModalProps> = ({
                           </strong>
                         </div>
 
-                        {!question.is_correct && correctText && (
+                        {correctText && (
                           <div style={{ marginBottom: '8px' }}>
                             <span>Đáp án đúng: </span>
                             <strong style={{ color: '#4ade80' }}>{correctText}</strong>
                           </div>
                         )}
 
-                        {!question.is_correct && (
+                        {(question.source_lesson_title ||
+                          question.source_lesson_id ||
+                          typeof question.source_timestamp_seconds === 'number') && (
+                          <div
+                            data-testid="video-source-citation"
+                            style={{
+                              marginTop: '8px',
+                              padding: '10px 12px',
+                              borderRadius: '10px',
+                              backgroundColor: 'rgba(14, 165, 233, 0.12)',
+                              border: '1px solid rgba(56, 189, 248, 0.35)',
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '8px'
+                            }}
+                          >
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                  fontSize: '12px',
+                                  fontWeight: 700,
+                                  color: '#7dd3fc'
+                                }}
+                              >
+                                <Video size={14} color="#7dd3fc" />
+                                <span>
+                                  {question.source_lesson_title
+                                    ? `${
+                                        typeof question.source_lesson_order_index === 'number' &&
+                                        !/^\s*bài\s+\d+/i.test(question.source_lesson_title)
+                                          ? `Bài ${question.source_lesson_order_index}: `
+                                          : ''
+                                      }${question.source_lesson_title}`
+                                    : 'Nguồn bài giảng video'}
+                                </span>
+                              </div>
+                              {typeof question.source_timestamp_seconds === 'number' && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '5px',
+                                    fontSize: '12px',
+                                    color: '#bae6fd'
+                                  }}
+                                >
+                                  <Clock size={12} color="#bae6fd" />
+                                  <span>{`Xuất hiện tại ${formatVideoTimestamp(question.source_timestamp_seconds)}`}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            {result.course_id && question.source_lesson_id && (
+                              <a
+                                data-testid="btn-jump-to-video-timestamp"
+                                href={`/courses/${result.course_id}?lessonId=${question.source_lesson_id}${
+                                  typeof question.source_timestamp_seconds === 'number'
+                                    ? `&t=${question.source_timestamp_seconds}`
+                                    : ''
+                                }`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 10px',
+                                  borderRadius: '8px',
+                                  backgroundColor: 'rgba(56, 189, 248, 0.2)',
+                                  border: '1px solid rgba(125, 211, 252, 0.45)',
+                                  color: '#e0f2fe',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  textDecoration: 'none'
+                                }}
+                              >
+                                <span>Xem lại đoạn này</span>
+                                <ExternalLink size={12} />
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {question.explanation && (
                           <div
                             data-testid="ai-explanation-block"
                             style={{
@@ -331,7 +434,7 @@ export const QuizResultModal: React.FC<QuizResultModalProps> = ({
                               <span>Lời giải thích của AI</span>
                             </div>
                             <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.55, color: '#e2e8f0' }}>
-                              {question.explanation || 'Chưa có lời giải thích chi tiết cho câu hỏi này.'}
+                              {question.explanation}
                             </p>
                           </div>
                         )}

@@ -40,6 +40,7 @@ interface YouTubePlayerInstance {
   getCurrentTime?: () => number;
   getDuration?: () => number;
   getPlayerState?: () => number;
+  seekTo?: (seconds: number, allowSeekAhead?: boolean) => void;
   destroy?: () => void;
 }
 
@@ -88,6 +89,7 @@ export interface LessonVideoPlayerProps {
   lessonId: string;
   title: string;
   videoUrl: string;
+  initialTimeSeconds?: number;
   canTrackProgress?: boolean;
   onReportProgress?: (watchedSeconds: number, durationSeconds: number) => void;
   onLiveStatsChange?: (watchedSeconds: number, durationSeconds: number) => void;
@@ -97,10 +99,16 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
   lessonId,
   title,
   videoUrl,
+  initialTimeSeconds = 0,
   canTrackProgress = false,
   onReportProgress,
   onLiveStatsChange
 }) => {
+  const safeInitialTime =
+    typeof initialTimeSeconds === 'number' && Number.isFinite(initialTimeSeconds)
+      ? Math.max(0, Math.floor(initialTimeSeconds))
+      : 0;
+  const hasAppliedInitialSeekRef = useRef<boolean>(false);
   const youtubeId = extractYouTubeVideoId(videoUrl);
   const isDirectVideo = !youtubeId && isDirectHtml5VideoUrl(videoUrl);
 
@@ -124,6 +132,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
     durationRef.current = 0;
     lastReportedWatchedRef.current = -1;
     lastSyncTimestampRef.current = 0;
+    hasAppliedInitialSeekRef.current = false;
     setYtReadyError(false);
   }, [lessonId]);
 
@@ -211,10 +220,14 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
           playerVars: {
             rel: 0,
             modestbranding: 1,
-            playsinline: 1
+            playsinline: 1,
+            ...(safeInitialTime > 0 ? { start: safeInitialTime } : {})
           },
           events: {
             onReady: (event) => {
+              if (safeInitialTime > 0) {
+                event.target.seekTo?.(safeInitialTime, true);
+              }
               const dur = event.target.getDuration?.() ?? 0;
               if (dur > 0) {
                 durationRef.current = dur;
@@ -311,7 +324,7 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
         }}
       >
         <iframe
-          src={`https://www.youtube.com/embed/${youtubeId}`}
+          src={`https://www.youtube.com/embed/${youtubeId}${safeInitialTime > 0 ? `?start=${safeInitialTime}` : ''}`}
           title={title}
           style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 0 }}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -330,6 +343,10 @@ export const LessonVideoPlayer: React.FC<LessonVideoPlayerProps> = ({
           controls
           style={{ width: '100%', maxHeight: '480px', display: 'block' }}
           onLoadedMetadata={(e) => {
+            if (safeInitialTime > 0 && !hasAppliedInitialSeekRef.current) {
+              e.currentTarget.currentTime = safeInitialTime;
+              hasAppliedInitialSeekRef.current = true;
+            }
             const dur = e.currentTarget.duration;
             if (Number.isFinite(dur) && dur > 0) {
               durationRef.current = dur;
