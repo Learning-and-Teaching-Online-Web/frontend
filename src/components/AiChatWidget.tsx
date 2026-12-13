@@ -108,7 +108,13 @@ export function AiChatWidgetView({
                 className={`ai-chat-message ai-chat-message-${message.role}${message.isError ? ' ai-chat-message-error' : ''}${message.confidence === 'LOW' ? ' ai-chat-message-clarify' : ''}`}
               >
                 {message.role === 'assistant' && !message.isError ? <ChatMarkdown content={message.content} /> : message.content}
-                {message.cards && shouldShowCards(message) && <AdvisorCards cards={message.cards} requestDraft={requestDraft} />}
+                {message.cards && shouldShowCards(message) && (
+                  <AdvisorCards
+                    cards={message.cards}
+                    requestDraft={requestDraft}
+                    confidence={message.confidence}
+                  />
+                )}
                 {message.basicMode && <div className="ai-chat-basic-mode">{ADVISOR_BASIC_MODE_LABEL}</div>}
               </div>
             ))}

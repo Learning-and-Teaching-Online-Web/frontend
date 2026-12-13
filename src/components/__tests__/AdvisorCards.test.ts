@@ -4,7 +4,7 @@ import { renderToString } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import AdvisorCards from '../advisor/AdvisorCards';
 import { coursePriceLabel, courseTypeLabel, formatRating, isCourseFull, safeInternalPath } from '../advisorChat.helpers';
-import type { AdvisorCard, AdvisorCourseCard } from '../../types/advisor.types';
+import type { AdvisorCard, AdvisorConfidenceLevel, AdvisorCourseCard } from '../../types/advisor.types';
 
 const course = (overrides: Partial<AdvisorCourseCard> = {}): AdvisorCourseCard => ({
   kind: 'course',
@@ -21,8 +21,10 @@ const course = (overrides: Partial<AdvisorCourseCard> = {}): AdvisorCourseCard =
   ...overrides
 });
 
-const render = (cards: AdvisorCard[]): string =>
-  renderToString(React.createElement(MemoryRouter, null, React.createElement(AdvisorCards, { cards })));
+const render = (cards: AdvisorCard[], confidence?: AdvisorConfidenceLevel): string =>
+  renderToString(
+    React.createElement(MemoryRouter, null, React.createElement(AdvisorCards, { cards, confidence }))
+  );
 
 describe('AdvisorCards', () => {
   it('khóa học: tên, loại, giá, gia sư, sao và nút ➜ /courses/:id', () => {
@@ -83,6 +85,30 @@ describe('AdvisorCards', () => {
     expect(safeInternalPath('javascript:alert(1)')).toBe('/');
     expect(safeInternalPath('/courses/abc')).toBe('/courses/abc');
     expect(render([course({ url: 'https://evil.example' })])).not.toContain('evil.example');
+  });
+
+  it('gắn nhãn "Có thể tham khảo" khi confidence là MEDIUM hoặc LOW, và ẩn khi là HIGH', () => {
+    const tutorCard: AdvisorCard = {
+      kind: 'tutor',
+      tutor_id: 't1',
+      full_name: 'Thầy Nam',
+      avatar_url: null,
+      university: 'ĐH Bách Khoa',
+      major: 'Toán',
+      rating: null,
+      url: '/instructors/t1'
+    };
+
+    const mediumHtml = render([course(), tutorCard], 'MEDIUM');
+    expect(mediumHtml).toContain('data-testid="advisor-card-reference"');
+    expect(mediumHtml).toContain('Có thể tham khảo');
+
+    const lowHtml = render([course()], 'LOW');
+    expect(lowHtml).toContain('Có thể tham khảo');
+
+    const highHtml = render([course(), tutorCard], 'HIGH');
+    expect(highHtml).not.toContain('advisor-card-reference');
+    expect(highHtml).not.toContain('Có thể tham khảo');
   });
 });
 
