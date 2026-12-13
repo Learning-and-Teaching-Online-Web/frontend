@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import AdvisorCards from '../../components/advisor/AdvisorCards';
 import {
   buildDraftFromSlots,
+  extractUserProfilePrefill,
   mapDraftToFormData,
   matchSubject,
   normalizeGradeName,
@@ -133,5 +134,32 @@ describe('thẻ "mở form" mang theo bản nháp', () => {
   it('vẫn dẫn tới /tim-gia-su, có hay không có bản nháp', () => {
     expect(render({ subject_name: 'Toán' })).toContain('href="/tim-gia-su"');
     expect(render()).toContain('href="/tim-gia-su"');
+  });
+});
+
+describe('extractUserProfilePrefill', () => {
+  it('trích đúng họ tên, SĐT, email, địa chỉ từ payload profile của người đã đăng nhập', () => {
+    const prefill = extractUserProfilePrefill({
+      full_name: 'Học viên PTIT',
+      phone: '0974502420',
+      email: 'student@ptit.edu.vn',
+      address: '97 Man Thiện, TP. Thủ Đức'
+    });
+    expect(prefill).toEqual({
+      student_name: 'Học viên PTIT',
+      phone: '0974502420',
+      email: 'student@ptit.edu.vn',
+      address_detail: '97 Man Thiện, TP. Thủ Đức'
+    });
+  });
+
+  it('dùng fallbackName khi profile thiếu tên và bỏ qua các trường rỗng/sai kiểu', () => {
+    expect(
+      extractUserProfilePrefill({ phone: '   ', email: 123, metadata: { address: 'Quận 9' } }, 'Nguyễn An')
+    ).toEqual({
+      student_name: 'Nguyễn An',
+      address_detail: 'Quận 9'
+    });
+    expect(extractUserProfilePrefill(null)).toEqual({});
   });
 });

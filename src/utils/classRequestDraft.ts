@@ -154,3 +154,46 @@ export function matchSubject(subjectList: readonly string[], subject: string): s
   const target = foldVietnamese(subject);
   return subjectList.find((item) => foldVietnamese(item) === target);
 }
+
+export interface LoggedInUserProfilePrefill {
+  student_name?: string;
+  phone?: string;
+  email?: string;
+  address_detail?: string;
+}
+
+/**
+ * Trích xuất thông tin cơ bản của người dùng đã đăng nhập từ payload `/auth/profile`
+ * để điền sẵn vào form Tìm gia sư mà không ghi đè dữ liệu người dùng đã nhập.
+ */
+export function extractUserProfilePrefill(
+  profile: unknown,
+  fallbackName?: string | null
+): LoggedInUserProfilePrefill {
+  const result: LoggedInUserProfilePrefill = {};
+  const record =
+    typeof profile === 'object' && profile !== null && !Array.isArray(profile)
+      ? (profile as Record<string, unknown>)
+      : {};
+
+  const studentName =
+    cleanText(record.full_name) ??
+    cleanText(record.fullName) ??
+    cleanText(record.name) ??
+    cleanText(fallbackName);
+  if (studentName) result.student_name = studentName;
+
+  const phone = cleanText(record.phone);
+  if (phone) result.phone = phone;
+
+  const email = cleanText(record.email);
+  if (email) result.email = email;
+
+  const address =
+    cleanText(record.address_detail) ??
+    cleanText(record.address) ??
+    cleanText((record.metadata as Record<string, unknown> | undefined)?.address);
+  if (address) result.address_detail = address;
+
+  return result;
+}
