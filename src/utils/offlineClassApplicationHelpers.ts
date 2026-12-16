@@ -33,6 +33,23 @@ export interface EscrowPaymentItemLike {
   status?: string | null;
 }
 
+export interface TutorOfflineCardEvalInput {
+  classStatus?: string | null;
+  isActiveOfflineClass?: boolean;
+  isAssignedToMe?: boolean;
+  myApplicationStatus?: string | null;
+  isTutorPaid: boolean;
+  isTutorRefunded: boolean;
+  isDeadlineExpired: boolean;
+}
+
+export interface TutorOfflineCardEvalResult {
+  isAssignedSubTabMatch: boolean;
+  isOwnApplicationExpired: boolean;
+  isClassClosedUnselected: boolean;
+  isWaitingFee: boolean;
+}
+
 const ACTIVE_STATUS_SET: ReadonlySet<string> = new Set<ClassApplicationStatusCode>([
   'PENDING',
   'APPROVED',
@@ -157,4 +174,72 @@ export function resolveCurrentTutorEscrowState(
 
   return { isTutorPaid, isTutorRefunded };
 }
+
+export function isEscrowDeadlineExpired(
+  paymentDeadline?: string | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!paymentDeadline) return false;
+  const deadlineMs = new Date(paymentDeadline).getTime();
+  if (!Number.isFinite(deadlineMs)) return false;
+  return deadlineMs <= nowMs;
+}
+
+export function canStudentSubmitEscrowPayment(input: {
+  classStatus?: string | null;
+  isStudentPaid: boolean;
+  isDeadlineExpired: boolean;
+}): boolean {
+  return input.classStatus === 'WAITING_PAYMENT' && !input.isStudentPaid && !input.isDeadlineExpired;
+}
+
+/**
+ * Phân tách rõ trạng thái thẻ lớp Offline của từng Gia sư:
+ * - Gia sư A được giao lớp nhưng để trễ hạn đóng phí -> isOwnApplicationExpired = true.
+ * - Gia sư B chỉ nộp đơn ứng tuyển (PENDING), chưa được Admin giao lớp mà lớp hết hạn từ phía Học viên ->
+ *   isOwnApplicationExpired = false, isClassClosedUnselected = true (không báo oan Gia sư B trễ hạn đóng phí).
+ */
+export function evaluateTutorOfflineCardFlags(
+  input: TutorOfflineCardEvalInput,
+): TutorOfflineCardEvalResult {
+  const isCancelledClass = input.classStatus === 'CANCELLED';
+  const isMyApplicationCancelled = input.myApplicationStatus === 'CANCELLED';
+
+  const isAssignedSubTabMatch =
+    !isCancelledClass &&
+    Boolean(input.isAssignedToMe || input.isActiveOfflineClass || input.classStatus === 'ACTIVE');
+
+  const isOwnApplicationExpired =
+    !input.isTutorRefunded &&
+    !isCancelledClass &&
+    !isMyApplicationCancelled &&
+    (input.myApplicationStatus === 'EXPIRED' ||
+      (input.classStatus === 'WAITING_PAYMENT' &&
+        Boolean(input.isAssignedToMe) &&
+        input.isDeadlineExpired &&
+        !input.isTutorPaid));
+
+  const isClassClosedUnselected =
+    input.classStatus === 'EXPIRED' &&
+    !input.isTutorRefunded &&
+    !isOwnApplicationExpired &&
+    !isCancelledClass &&
+    !isMyApplicationCancelled;
+
+  const isWaitingFee =
+    input.classStatus === 'WAITING_PAYMENT' &&
+    Boolean(input.isAssignedToMe) &&
+    !isOwnApplicationExpired &&
+    !input.isTutorRefunded &&
+    !isCancelledClass &&
+    !isMyApplicationCancelled;
+
+  return {
+    isAssignedSubTabMatch,
+    isOwnApplicationExpired,
+    isClassClosedUnselected,
+    isWaitingFee,
+  };
+}
+
 

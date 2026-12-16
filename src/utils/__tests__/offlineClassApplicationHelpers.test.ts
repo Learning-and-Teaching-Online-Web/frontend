@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   canAdminReassignApplication,
+  canStudentSubmitEscrowPayment,
+  evaluateTutorOfflineCardFlags,
   findTutorApplications,
   getApplicationStatusDisplay,
   isActiveApplicationStatus,
+  isEscrowDeadlineExpired,
   isReassignableApplicationStatus,
   resolveCurrentTutorEscrowState,
   type ClassApplicationLike,
@@ -70,6 +73,81 @@ describe('offlineClassApplicationHelpers', () => {
 
     expect(state.isTutorPaid).toBe(false);
     expect(state.isTutorRefunded).toBe(false);
+  });
+
+  it('disables student escrow payment button immediately once deadline expires', () => {
+    const expired = isEscrowDeadlineExpired(
+      '2026-12-16T10:00:00.000Z',
+      new Date('2026-12-16T10:00:01.000Z').getTime(),
+    );
+    expect(expired).toBe(true);
+    expect(
+      canStudentSubmitEscrowPayment({
+        classStatus: 'WAITING_PAYMENT',
+        isStudentPaid: false,
+        isDeadlineExpired: expired,
+      }),
+    ).toBe(false);
+  });
+
+  it('does not falsely label unassigned Tutor B as fee-expired when Student times out with Tutor A', () => {
+    // Tutor B applied (PENDING), was never assigned (isAssignedToMe = false), class became EXPIRED because student did not pay
+    const tutorBFlags = evaluateTutorOfflineCardFlags({
+      classStatus: 'EXPIRED',
+      isActiveOfflineClass: false,
+      isAssignedToMe: false,
+      myApplicationStatus: 'PENDING',
+      isTutorPaid: false,
+      isTutorRefunded: false,
+      isDeadlineExpired: true,
+    });
+
+    expect(tutorBFlags.isAssignedSubTabMatch).toBe(false);
+    expect(tutorBFlags.isOwnApplicationExpired).toBe(false);
+    expect(tutorBFlags.isClassClosedUnselected).toBe(true);
+    expect(tutorBFlags.isWaitingFee).toBe(false);
+
+    // Also while class is WAITING_PAYMENT with Tutor A, Tutor B must NOT appear in "Lớp đã giao" or fee-expired
+    const tutorBDuringWaiting = evaluateTutorOfflineCardFlags({
+      classStatus: 'WAITING_PAYMENT',
+      isActiveOfflineClass: false,
+      isAssignedToMe: false,
+      myApplicationStatus: 'PENDING',
+      isTutorPaid: false,
+      isTutorRefunded: false,
+      isDeadlineExpired: true,
+    });
+    expect(tutorBDuringWaiting.isAssignedSubTabMatch).toBe(false);
+    expect(tutorBDuringWaiting.isOwnApplicationExpired).toBe(false);
+    expect(tutorBDuringWaiting.isWaitingFee).toBe(false);
+  });
+
+  it('correctly marks assigned Tutor A as fee-expired only when Tutor A actually failed to pay', () => {
+    const tutorATimedOut = evaluateTutorOfflineCardFlags({
+      classStatus: 'OPEN',
+      isActiveOfflineClass: false,
+      isAssignedToMe: false,
+      myApplicationStatus: 'EXPIRED',
+      isTutorPaid: false,
+      isTutorRefunded: false,
+      isDeadlineExpired: false,
+    });
+
+    expect(tutorATimedOut.isOwnApplicationExpired).toBe(true);
+    expect(tutorATimedOut.isClassClosedUnselected).toBe(false);
+
+    // Whereas if Tutor A PAID and got REFUNDED because Student timed out, Tutor A is NOT marked fee-expired
+    const tutorARefunded = evaluateTutorOfflineCardFlags({
+      classStatus: 'EXPIRED',
+      isActiveOfflineClass: false,
+      isAssignedToMe: false,
+      myApplicationStatus: 'EXPIRED',
+      isTutorPaid: false,
+      isTutorRefunded: true,
+      isDeadlineExpired: true,
+    });
+    expect(tutorARefunded.isOwnApplicationExpired).toBe(false);
+    expect(tutorARefunded.isClassClosedUnselected).toBe(false);
   });
 });
 
