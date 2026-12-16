@@ -3,6 +3,7 @@ import { BookOpen, GraduationCap, Star, UserRound } from 'lucide-react';
 import type {
   AdvisorActionCard,
   AdvisorCard,
+  AdvisorConfidenceLevel,
   AdvisorCourseCard,
   AdvisorTutorCard
 } from '../../types/advisor.types';
@@ -19,13 +20,25 @@ function RatingBadge({ rating }: { rating: number | null }) {
   );
 }
 
-export function CourseCardView({ card }: { card: AdvisorCourseCard }) {
+export function CourseCardView({
+  card,
+  confidence
+}: {
+  card: AdvisorCourseCard;
+  confidence?: AdvisorConfidenceLevel;
+}) {
   const full = isCourseFull(card);
+  const isReference = confidence === 'MEDIUM' || confidence === 'LOW';
   return (
     <article className="advisor-card advisor-card-course">
       <div className="advisor-card-head">
         <BookOpen size={16} aria-hidden="true" />
         <span className="advisor-card-type">{courseTypeLabel(card.course_type)}</span>
+        {isReference && (
+          <span className="advisor-card-reference" data-testid="advisor-card-reference">
+            Có thể tham khảo
+          </span>
+        )}
         {full && <span className="advisor-card-full">Hết chỗ</span>}
       </div>
       <h4 className="advisor-card-title">{card.title}</h4>
@@ -41,13 +54,25 @@ export function CourseCardView({ card }: { card: AdvisorCourseCard }) {
   );
 }
 
-export function TutorCardView({ card }: { card: AdvisorTutorCard }) {
+export function TutorCardView({
+  card,
+  confidence
+}: {
+  card: AdvisorTutorCard;
+  confidence?: AdvisorConfidenceLevel;
+}) {
   const detail = [card.university, card.major].filter(Boolean).join(' · ');
+  const isReference = confidence === 'MEDIUM' || confidence === 'LOW';
   return (
     <article className="advisor-card advisor-card-tutor">
       <div className="advisor-card-head">
         <UserRound size={16} aria-hidden="true" />
         <span className="advisor-card-type">Gia sư</span>
+        {isReference && (
+          <span className="advisor-card-reference" data-testid="advisor-card-reference">
+            Có thể tham khảo
+          </span>
+        )}
       </div>
       <h4 className="advisor-card-title">{card.full_name}</h4>
       <div className="advisor-card-meta">
@@ -81,17 +106,23 @@ export function ActionCardView({ card, requestDraft }: { card: AdvisorActionCard
 
 export default function AdvisorCards({
   cards,
-  requestDraft
+  requestDraft,
+  confidence
 }: {
   cards: readonly AdvisorCard[];
   requestDraft?: ClassRequestDraft;
+  confidence?: AdvisorConfidenceLevel;
 }) {
   if (cards.length === 0) return null;
   return (
     <div className="advisor-cards">
       {cards.map((card, index) => {
-        if (card.kind === 'course') return <CourseCardView key={`c-${card.course_id}`} card={card} />;
-        if (card.kind === 'tutor') return <TutorCardView key={`t-${card.tutor_id}`} card={card} />;
+        if (card.kind === 'course') {
+          return <CourseCardView key={`c-${card.course_id}`} card={card} confidence={confidence} />;
+        }
+        if (card.kind === 'tutor') {
+          return <TutorCardView key={`t-${card.tutor_id}`} card={card} confidence={confidence} />;
+        }
         return <ActionCardView key={`a-${card.action}-${index}`} card={card} requestDraft={requestDraft} />;
       })}
     </div>
