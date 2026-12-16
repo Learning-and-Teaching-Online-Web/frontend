@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   ClipboardList, 
@@ -19,6 +19,10 @@ import {
 import { toast } from 'react-toastify';
 import axiosClient from '../../../services/axiosClient';
 import { formatGradeLevel } from '../../../utils/formatters';
+import {
+  canStudentSubmitEscrowPayment,
+  isEscrowDeadlineExpired,
+} from '../../../utils/offlineClassApplicationHelpers';
 import { EditClassRequestModal } from '../modals/EditClassRequestModal';
 
 export interface StudentClassRequest {
@@ -61,8 +65,13 @@ interface ClassRequestsTabProps {
   onRefresh: () => void;
 }
 
-const PaymentCountdown: React.FC<{ deadline?: string }> = ({ deadline }) => {
+const PaymentCountdown: React.FC<{ deadline?: string; onExpire?: () => void }> = ({ deadline, onExpire }) => {
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; isExpired: boolean } | null>(null);
+  const expiredNotifiedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    expiredNotifiedRef.current = false;
+  }, [deadline]);
 
   useEffect(() => {
     if (!deadline) return;
@@ -74,6 +83,10 @@ const PaymentCountdown: React.FC<{ deadline?: string }> = ({ deadline }) => {
 
       if (diff <= 0) {
         setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true });
+        if (!expiredNotifiedRef.current) {
+          expiredNotifiedRef.current = true;
+          onExpire?.();
+        }
         return;
       }
 
@@ -88,7 +101,7 @@ const PaymentCountdown: React.FC<{ deadline?: string }> = ({ deadline }) => {
     calc();
     const interval = setInterval(calc, 1000);
     return () => clearInterval(interval);
-  }, [deadline]);
+  }, [deadline, onExpire]);
 
   if (!deadline) {
     return (
@@ -141,6 +154,20 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
   const [refundModalItem, setRefundModalItem] = useState<StudentClassRequest | null>(null);
   const [refundReason, setRefundReason] = useState<string>('');
   const [editClassModalItem, setEditClassModalItem] = useState<StudentClassRequest | null>(null);
+  const [expiredMap, setExpiredMap] = useState<Record<string, boolean>>({});
+
+  const handleCountdownExpired = useCallback(
+    (reqId: string) => {
+      setExpiredMap((prev) => (prev[reqId] ? prev : { ...prev, [reqId]: true }));
+      const t1 = setTimeout(() => onRefresh(), 1500);
+      const t2 = setTimeout(() => onRefresh(), 6500);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    },
+    [onRefresh],
+  );
 
   // Tab filter state: 'ALL' | 'ASSIGNED' | 'OPEN' | 'CANCELLED'
   const [activeSubTab, setActiveSubTab] = useState<'ALL' | 'ASSIGNED' | 'OPEN' | 'CANCELLED'>('ALL');
@@ -337,6 +364,7 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
     } catch (err: any) {
       console.error('Error paying tuition:', err);
       toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi thanh toán học phí.');
+      onRefresh();
     } finally {
       setUpdating(false);
     }
@@ -613,6 +641,12 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
             const isWaitingPayment = item.status === 'WAITING_PAYMENT';
             const isActiveClass = item.is_active_offline_class && item.status === 'ACTIVE';
             const isStudentPaid = (item.payments || []).some((p: any) => p.type === 'STUDENT_TUITION' && p.status === 'PAID');
+            const isItemDeadlineExpired = Boolean(expiredMap[reqId]) || isEscrowDeadlineExpired(item.payment_deadline);
+            const canPayEscrowNow = canStudentSubmitEscrowPayment({
+              classStatus: item.status,
+              isStudentPaid,
+              isDeadlineExpired: isItemDeadlineExpired,
+            });
 
             const refundTickets = item.refund_tickets || (item as any).refundTickets || [];
             const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (item as any).has_pending_refund;
@@ -759,7 +793,10 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                         <p style={{ color: '#15803d', fontSize: '0.83rem', margin: '0 0 8px 0' }}>
                           Đang chờ Gia sư hoàn tất nộp phí nhận lớp để hệ thống chính thức kích hoạt (ACTIVE) lớp học.
                         </p>
-                        <PaymentCountdown deadline={item.payment_deadline} />
+                        <PaymentCountdown
+                          deadline={item.payment_deadline}
+                          onExpire={() => handleCountdownExpired(reqId)}
+                        />
                       </div>
                     ) : (
                       <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '14px', borderRadius: '10px', marginBottom: '12px' }}>
@@ -770,51 +807,71 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                         <p style={{ color: '#78350f', fontSize: '0.83rem', margin: '0 0 10px 0' }}>
                           Admin đã duyệt chọn gia sư cho lớp học của bạn. Để kích hoạt lớp học chính thức (ACTIVE), bạn cần nộp khoản học phí tháng đầu giữ chỗ ({formatCurrency(Number(item.desired_price))}).
                         </p>
-                        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
-                          <button
-                            type="button"
-                            disabled={updating}
-                            onClick={() => handlePayTuition(reqId)}
+                        {canPayEscrowNow ? (
+                          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
+                            <button
+                              type="button"
+                              disabled={updating}
+                              onClick={() => handlePayTuition(reqId)}
+                              style={{
+                                padding: '10px 20px',
+                                background: '#d97706',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '8px',
+                                fontWeight: 700,
+                                fontSize: '0.88rem',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                boxShadow: '0 2px 6px rgba(217, 119, 6, 0.25)',
+                              }}
+                            >
+                              {updating ? 'Đang xử lý...' : 'Nộp học phí tháng đầu ngay →'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updating}
+                              onClick={() => handleCancelStudentPayment(reqId)}
+                              style={{
+                                padding: '10px 18px',
+                                background: '#ffffff',
+                                color: '#dc2626',
+                                border: '1px solid #fca5a5',
+                                borderRadius: '8px',
+                                fontWeight: 700,
+                                fontSize: '0.88rem',
+                                cursor: updating ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <XCircle size={16} />
+                              Từ chối nhận lớp này
+                            </button>
+                          </div>
+                        ) : (
+                          <div
                             style={{
-                              padding: '10px 20px',
-                              background: '#d97706',
-                              color: '#ffffff',
-                              border: 'none',
+                              background: '#fef2f2',
+                              border: '1px solid #fecaca',
                               borderRadius: '8px',
-                              fontWeight: 700,
-                              fontSize: '0.88rem',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              boxShadow: '0 2px 6px rgba(217, 119, 6, 0.25)',
+                              padding: '10px 12px',
+                              marginBottom: '8px',
+                              color: '#b91c1c',
+                              fontSize: '0.84rem',
+                              fontWeight: 600,
                             }}
                           >
-                            {updating ? 'Đang xử lý...' : 'Nộp học phí tháng đầu ngay →'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={updating}
-                            onClick={() => handleCancelStudentPayment(reqId)}
-                            style={{
-                              padding: '10px 18px',
-                              background: '#ffffff',
-                              color: '#dc2626',
-                              border: '1px solid #fca5a5',
-                              borderRadius: '8px',
-                              fontWeight: 700,
-                              fontSize: '0.88rem',
-                              cursor: updating ? 'not-allowed' : 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            <XCircle size={16} />
-                            Từ chối nhận lớp này
-                          </button>
-                        </div>
-                        <PaymentCountdown deadline={item.payment_deadline} />
+                            🔒 Phiên nộp học phí giữ chỗ đã hết thời hạn. Hệ thống đang tự động đóng yêu cầu và hoàn trả tiền giữ chỗ (nếu có)...
+                          </div>
+                        )}
+                        <PaymentCountdown
+                          deadline={item.payment_deadline}
+                          onExpire={() => handleCountdownExpired(reqId)}
+                        />
                       </div>
                     )}
                   </>

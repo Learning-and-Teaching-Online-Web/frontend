@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { 
   ClipboardList, 
   Search, 
@@ -16,6 +16,11 @@ import {
 import { toast } from 'react-toastify';
 import axiosClient from '../../../services/axiosClient';
 import { formatGradeLevel } from '../../../utils/formatters';
+import {
+  evaluateTutorOfflineCardFlags,
+  isEscrowDeadlineExpired,
+  resolveCurrentTutorEscrowState,
+} from '../../../utils/offlineClassApplicationHelpers';
 import { Pagination } from '../../Pagination';
 
 interface ClassRequestItem {
@@ -49,8 +54,13 @@ interface ClassRequestItem {
   _count?: { applications: number };
 }
 
-const PaymentCountdown: React.FC<{ deadline?: string }> = ({ deadline }) => {
+const PaymentCountdown: React.FC<{ deadline?: string; onExpire?: () => void }> = ({ deadline, onExpire }) => {
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; isExpired: boolean } | null>(null);
+  const expiredNotifiedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    expiredNotifiedRef.current = false;
+  }, [deadline]);
 
   useEffect(() => {
     if (!deadline) return;
@@ -62,6 +72,10 @@ const PaymentCountdown: React.FC<{ deadline?: string }> = ({ deadline }) => {
 
       if (diff <= 0) {
         setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true });
+        if (!expiredNotifiedRef.current) {
+          expiredNotifiedRef.current = true;
+          onExpire?.();
+        }
         return;
       }
 
@@ -76,7 +90,7 @@ const PaymentCountdown: React.FC<{ deadline?: string }> = ({ deadline }) => {
     calc();
     const interval = setInterval(calc, 1000);
     return () => clearInterval(interval);
-  }, [deadline]);
+  }, [deadline, onExpire]);
 
   if (!deadline) {
     return (
@@ -132,6 +146,20 @@ export const OfflineClassesTab: React.FC = () => {
   const [pendingPaymentClass, setPendingPaymentClass] = useState<ClassRequestItem | null>(null);
   const [refundModalItem, setRefundModalItem] = useState<ClassRequestItem | null>(null);
   const [refundReason, setRefundReason] = useState<string>('');
+  const [expiredMap, setExpiredMap] = useState<Record<string, boolean>>({});
+
+  const handleTutorCountdownExpired = useCallback((reqId: string) => {
+    setExpiredMap((prev) => (prev[reqId] ? prev : { ...prev, [reqId]: true }));
+    setPendingPaymentClass((curr) => (curr?.request_id === reqId ? null : curr));
+    setTimeout(() => {
+      fetchMyClasses();
+      fetchWalletBalance();
+    }, 1500);
+    setTimeout(() => {
+      fetchMyClasses();
+      fetchWalletBalance();
+    }, 6500);
+  }, []);
 
   // Pagination states (4 items per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -194,6 +222,9 @@ export const OfflineClassesTab: React.FC = () => {
     } catch (err: any) {
       console.error('Error paying commission:', err);
       toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi thanh toán.');
+      setPendingPaymentClass(null);
+      fetchMyClasses();
+      fetchWalletBalance();
     } finally {
       setSubmitting(false);
     }
@@ -267,7 +298,23 @@ export const OfflineClassesTab: React.FC = () => {
   };
 
   // Filter lists
-  const assignedClasses = myClasses.filter(c => c.status !== 'CANCELLED' && (c.is_assigned_to_me || c.status === 'ACTIVE' || c.status === 'WAITING_PAYMENT'));
+  const assignedClasses = myClasses.filter((c) => {
+    const { isTutorPaid, isTutorRefunded } = resolveCurrentTutorEscrowState(
+      c.status,
+      c.tutor_payment_status,
+      c.payments,
+    );
+    const { isAssignedSubTabMatch } = evaluateTutorOfflineCardFlags({
+      classStatus: c.status,
+      isActiveOfflineClass: Boolean((c as any).is_active_offline_class),
+      isAssignedToMe: c.is_assigned_to_me,
+      myApplicationStatus: c.my_application_status,
+      isTutorPaid,
+      isTutorRefunded,
+      isDeadlineExpired: isEscrowDeadlineExpired(c.payment_deadline),
+    });
+    return isAssignedSubTabMatch;
+  });
   const refundClasses = myClasses.filter(c => 
     c.status === 'CANCELLED' || 
     c.status === 'REFUNDED' || 
@@ -275,7 +322,7 @@ export const OfflineClassesTab: React.FC = () => {
     c.my_application_status === 'EXPIRED' || 
     (c.refund_tickets && c.refund_tickets.length > 0) || 
     (c as any).has_pending_refund || 
-    (c.payments || []).some((p: any) => p.status === 'REFUNDED')
+    (c.payments || []).some((p: any) => p.type === 'TUTOR_PLACEMENT_FEE' && p.status === 'REFUNDED')
   );
 
   // Filter displayedList based on subTab
@@ -473,11 +520,26 @@ export const OfflineClassesTab: React.FC = () => {
               const isCancelledClass = cls.status === 'CANCELLED';
               const isMyApplicationCancelled = cls.my_application_status === 'CANCELLED';
               const isDirected = cls.is_directed_to_me;
-              const isTutorPaid = (cls.payments || []).some((p: any) => p.type === 'TUTOR_PLACEMENT_FEE' && p.status === 'PAID') || cls.tutor_payment_status === 'PAID';
-              const isTutorRefunded = (cls.payments || []).some((p: any) => p.type === 'TUTOR_PLACEMENT_FEE' && p.status === 'REFUNDED');
-              const isDeadlineExpired = cls.payment_deadline ? new Date(cls.payment_deadline).getTime() < Date.now() : false;
-              const isApplicationExpired = (cls.my_application_status === 'EXPIRED' || cls.status === 'EXPIRED' || (cls.status === 'WAITING_PAYMENT' && isDeadlineExpired && !isTutorPaid)) && !isTutorRefunded && !isCancelledClass && !isMyApplicationCancelled;
-              const isWaitingFee = cls.status === 'WAITING_PAYMENT' && cls.is_assigned_to_me && !isApplicationExpired && !isTutorRefunded && !isCancelledClass && !isMyApplicationCancelled;
+              const { isTutorPaid, isTutorRefunded } = resolveCurrentTutorEscrowState(
+                cls.status,
+                cls.tutor_payment_status,
+                cls.payments,
+              );
+              const isDeadlineExpired =
+                Boolean(expiredMap[cls.request_id]) || isEscrowDeadlineExpired(cls.payment_deadline);
+              const {
+                isOwnApplicationExpired: isApplicationExpired,
+                isClassClosedUnselected,
+                isWaitingFee,
+              } = evaluateTutorOfflineCardFlags({
+                classStatus: cls.status,
+                isActiveOfflineClass: Boolean((cls as any).is_active_offline_class),
+                isAssignedToMe: cls.is_assigned_to_me,
+                myApplicationStatus: cls.my_application_status,
+                isTutorPaid,
+                isTutorRefunded,
+                isDeadlineExpired,
+              });
               const isActiveClass = !isCancelledClass && ((cls as any).is_active_offline_class || cls.status === 'ACTIVE') && cls.status !== 'CANCELLED';
               const refundTickets = cls.refund_tickets || (cls as any).refundTickets || [];
               const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (cls as any).has_pending_refund;
@@ -557,6 +619,11 @@ export const OfflineClassesTab: React.FC = () => {
                         <Clock size={14} />
                         HẾT HẠN ĐÓNG PHÍ NHẬN LỚP
                       </span>
+                    ) : isClassClosedUnselected ? (
+                      <span style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <XCircle size={14} />
+                        YÊU CẦU LỚP ĐÃ ĐÓNG
+                      </span>
                     ) : hasPendingRefund ? (
                       <span style={{ background: '#fffbeb', color: '#b45309', padding: '4px 12px', borderRadius: '20px', fontWeight: 700, fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
                         <Clock size={14} />
@@ -629,7 +696,10 @@ export const OfflineClassesTab: React.FC = () => {
                             <div style={{ color: '#15803d', fontSize: '0.82rem', marginBottom: '4px' }}>
                               Đang chờ Học viên nộp học phí tháng đầu để chính thức kích hoạt lớp học.
                             </div>
-                            <PaymentCountdown deadline={cls.payment_deadline} />
+                            <PaymentCountdown
+                              deadline={cls.payment_deadline}
+                              onExpire={() => handleTutorCountdownExpired(cls.request_id)}
+                            />
                           </div>
                         ) : (
                           <div style={{
@@ -646,7 +716,10 @@ export const OfflineClassesTab: React.FC = () => {
                             <div style={{ color: '#451a03', fontSize: '0.82rem', marginBottom: '4px' }}>
                               Nộp phí giữ chỗ để mở lớp chính thức cùng Học viên.
                             </div>
-                            <PaymentCountdown deadline={cls.payment_deadline} />
+                            <PaymentCountdown
+                              deadline={cls.payment_deadline}
+                              onExpire={() => handleTutorCountdownExpired(cls.request_id)}
+                            />
                           </div>
                         )}
                       </>
@@ -739,6 +812,10 @@ export const OfflineClassesTab: React.FC = () => {
                   ) : isApplicationExpired ? (
                     <div style={{ color: '#991b1b', background: '#fee2e2', border: '1px solid #fca5a5', padding: '10px 14px', borderRadius: '10px', fontSize: '0.85rem', fontWeight: 600, textAlign: 'center' }}>
                       ✕ Đã quá thời hạn nộp phí nhận lớp giữ chỗ. Lớp học đã được chuyển trả lại hệ thống.
+                    </div>
+                  ) : isClassClosedUnselected ? (
+                    <div style={{ color: '#475569', background: '#f8fafc', border: '1px solid #cbd5e1', padding: '10px 14px', borderRadius: '10px', fontSize: '0.84rem', fontWeight: 500, textAlign: 'center', lineHeight: 1.45 }}>
+                      Bài đăng tìm gia sư này đã kết thúc / hết hạn từ phía Học viên trước khi đơn ứng tuyển của bạn được chọn.
                     </div>
                   ) : cls.my_application_status === 'REJECTED' ? (
                     <div style={{ background: '#fee2e2', border: '1px solid #fca5a5', padding: '12px 14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
