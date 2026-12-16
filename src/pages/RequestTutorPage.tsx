@@ -1,11 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import axiosClient from '../services/axiosClient';
+import authApi from '../services/authApi';
 import authStorage from '../utils/authStorage';
 import { toast } from 'react-toastify';
 import { Send, DollarSign, MapPin, Phone, Mail, User, ShieldAlert, LogIn, BookOpen } from 'lucide-react';
 import { formatInputNumber, parseInputNumber } from '../utils/formatters';
-import { mapDraftToFormData, matchSubject, readDraftFromLocationState } from '../utils/classRequestDraft';
+import {
+  extractUserProfilePrefill,
+  mapDraftToFormData,
+  matchSubject,
+  readDraftFromLocationState
+} from '../utils/classRequestDraft';
 
 const DAYS_LIST = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 
@@ -98,7 +104,7 @@ const RequestTutorPage: React.FC = () => {
   }, []);
 
   const [formData, setFormData] = useState(() => ({
-    student_name: '',
+    student_name: isAuthenticated ? authStorage.getUserName() || '' : '',
     phone: '',
     email: '',
     address_detail: '',
@@ -116,6 +122,36 @@ const RequestTutorPage: React.FC = () => {
     other_requirements: '',
     ...prefill,
   }));
+
+  // Tự động điền thông tin cơ bản của người dùng đã đăng nhập (không ghi đè ô đã có giá trị)
+  useEffect(() => {
+    if (!isAuthenticated || (userRole !== 'student' && userRole !== 'admin')) return;
+    let cancelled = false;
+
+    authApi
+      .getProfile()
+      .then((res: any) => {
+        if (cancelled) return;
+        const rawProfile = res?.data?.user || res?.data || res?.user || res;
+        const profilePrefill = extractUserProfilePrefill(rawProfile, authStorage.getUserName());
+        if (Object.keys(profilePrefill).length === 0) return;
+
+        setFormData((prev) => ({
+          ...prev,
+          student_name: prev.student_name || profilePrefill.student_name || '',
+          phone: prev.phone || profilePrefill.phone || '',
+          email: prev.email || profilePrefill.email || '',
+          address_detail: prev.address_detail || profilePrefill.address_detail || ''
+        }));
+      })
+      .catch((err) => {
+        console.error('Error fetching logged-in profile for tutor request prefill:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, userRole]);
 
   // Điền sẵn môn học từ bản nháp: trùng môn có trong hệ thống ➜ chọn chip; không trùng ➜ dùng ô "Môn khác".
   useEffect(() => {
