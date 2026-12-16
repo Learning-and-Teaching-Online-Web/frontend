@@ -6,6 +6,10 @@ import tutorApi from '../services/tutorApi';
 import { toast } from 'react-toastify';
 import { MapPin, UserCheck, Send, ArrowLeft, ShieldAlert, LogIn, CheckCircle } from 'lucide-react';
 import { formatGradeLevel } from '../utils/formatters';
+import {
+  findTutorApplications,
+  getApplicationStatusDisplay,
+} from '../utils/offlineClassApplicationHelpers';
 
 interface Application {
   application_id: string;
@@ -104,10 +108,14 @@ const ClassDetailPage: React.FC = () => {
   const verifiedStatus = profileData?.verified_status || 'pending';
   const isApprovedTutor = verifiedStatus === 'approved';
 
-  const myApplication = classDetail?.applications?.find((app: any) =>
-    (profileData?.tutor_id && app.tutor?.tutor_id === profileData.tutor_id) ||
-    (tutorPhone && app.applicant_phone === tutorPhone)
-  );
+  const {
+    activeApplication: myApplication,
+    previousInactiveApplication,
+  } = findTutorApplications(classDetail?.applications, profileData?.tutor_id, tutorPhone);
+  const activeBadgeDisplay = myApplication ? getApplicationStatusDisplay(myApplication.status) : null;
+  const previousBadgeDisplay = previousInactiveApplication
+    ? getApplicationStatusDisplay(previousInactiveApplication.status)
+    : null;
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -294,7 +302,21 @@ const ClassDetailPage: React.FC = () => {
                 <div style={{ background: '#ffffff', borderRadius: '8px', padding: '12px', textAlign: 'left', fontSize: '0.84rem', border: '1px solid #bbf7d0', marginBottom: '16px' }}>
                   <div style={{ marginBottom: '6px' }}><strong>SĐT ứng tuyển:</strong> {myApplication.applicant_phone}</div>
                   <div style={{ marginBottom: '6px' }}><strong>Thời gian nhận lớp:</strong> {formatDateTime(myApplication.available_from)}</div>
-                  <div><strong>Trạng thái đơn:</strong> <span style={{ background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '10px', fontWeight: 700, fontSize: '0.78rem' }}>CHỜ ADMIN DUYỆT</span></div>
+                  <div>
+                    <strong>Trạng thái đơn:</strong>{' '}
+                    <span
+                      style={{
+                        background: activeBadgeDisplay?.background || '#fef3c7',
+                        color: activeBadgeDisplay?.color || '#b45309',
+                        padding: '2px 8px',
+                        borderRadius: '10px',
+                        fontWeight: 700,
+                        fontSize: '0.78rem',
+                      }}
+                    >
+                      {activeBadgeDisplay?.label || 'CHỜ ADMIN DUYỆT'}
+                    </span>
+                  </div>
                 </div>
 
                 <button
@@ -320,6 +342,23 @@ const ClassDetailPage: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleApply}>
+                {previousInactiveApplication && previousBadgeDisplay && (
+                  <div
+                    style={{
+                      background: '#fffbeb',
+                      border: '1px solid #fcd34d',
+                      borderRadius: '8px',
+                      padding: '10px 12px',
+                      marginBottom: '12px',
+                      color: '#92400e',
+                      fontSize: '0.82rem',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <strong>↺ Đăng ký nhận dạy lại:</strong> Đơn trước của bạn ở trạng thái{' '}
+                    <strong>{previousBadgeDisplay.label}</strong>. Lớp hiện đang mở ứng tuyển lại, bạn có thể chọn thời gian mới để gửi lại yêu cầu nhận lớp.
+                  </div>
+                )}
                 {/* Thông tin Gia sư tự động */}
                 <div style={{ background: '#ffffff', border: '1px solid #bae6fd', borderRadius: '8px', padding: '12px', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <img
@@ -463,18 +502,23 @@ const ClassDetailPage: React.FC = () => {
                       <td style={{ padding: '10px', color: '#334155' }}>{formatDateTime(app.available_from)}</td>
                       <td style={{ padding: '10px', color: '#64748b' }}>{app.notes || 'Không có'}</td>
                       <td style={{ padding: '10px' }}>
-                        <span
-                          style={{
-                            padding: '4px 10px',
-                            borderRadius: '12px',
-                            fontSize: '0.8rem',
-                            fontWeight: '700',
-                            background: app.status === 'APPROVED' ? '#dcfce7' : app.status === 'REJECTED' ? '#fee2e2' : '#fef3c7',
-                            color: app.status === 'APPROVED' ? '#15803d' : app.status === 'REJECTED' ? '#b91c1c' : '#b45309',
-                          }}
-                        >
-                          {app.status === 'APPROVED' ? 'ĐÃ CHỌN' : app.status === 'REJECTED' ? 'TỪ CHỐI' : 'CHỜ DUYỆT'}
-                        </span>
+                        {(() => {
+                          const badge = getApplicationStatusDisplay(app.status);
+                          return (
+                            <span
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: '12px',
+                                fontSize: '0.8rem',
+                                fontWeight: '700',
+                                background: badge.background,
+                                color: badge.color,
+                              }}
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}

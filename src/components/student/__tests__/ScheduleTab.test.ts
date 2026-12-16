@@ -5,6 +5,11 @@ import { ScheduleTab, getStatusBadgeInfo } from '../tabs/ScheduleTab';
 import type { ClassSession } from '../../../data/mockStudentData';
 
 describe('ScheduleTab Component', () => {
+  const futureStart1 = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const futureEnd1 = new Date(Date.now() + 25.5 * 60 * 60 * 1000).toISOString();
+  const futureStart2 = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+  const futureEnd2 = new Date(Date.now() + 49.5 * 60 * 60 * 1000).toISOString();
+
   // Mock dữ liệu 5 buổi học với các trạng thái khác nhau (upcoming, ongoing, completed)
   const mockFiveSessions: ClassSession[] = [
     {
@@ -12,8 +17,8 @@ describe('ScheduleTab Component', () => {
       courseTitle: 'Toán Cao Cấp A1',
       tutorName: 'Nguyễn Văn A',
       tutorAvatar: 'https://example.com/avatar1.jpg',
-      startTime: '2026-12-10T19:30:00Z',
-      endTime: '2026-12-10T21:00:00Z',
+      startTime: futureStart1,
+      endTime: futureEnd1,
       status: 'upcoming',
       meetingLink: 'https://meet.jit.si/novalearn-sess-001'
     },
@@ -42,8 +47,8 @@ describe('ScheduleTab Component', () => {
       courseTitle: 'Tiếng Anh Giao Tiếp IELTS',
       tutorName: 'Phạm Thị D',
       tutorAvatar: 'https://example.com/avatar4.jpg',
-      startTime: '2026-12-12T18:00:00Z',
-      endTime: '2026-12-12T19:30:00Z',
+      startTime: futureStart2,
+      endTime: futureEnd2,
       status: 'scheduled', // tương đương upcoming
       meetingLink: 'https://meet.jit.si/novalearn-sess-004'
     },

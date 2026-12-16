@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { CheckCircle2, UserCheck, Eye, X, ClipboardList, Filter, Search, Edit3, RotateCcw, AlertTriangle, ChevronLeft, ChevronRight, Award } from 'lucide-react';
 import { formatGradeLevel } from '../../utils/formatters';
+import { canAdminReassignApplication } from '../../utils/offlineClassApplicationHelpers';
 
 interface TutorCertificate {
   cert_id: string;
@@ -1082,17 +1083,65 @@ const AdminClassRequests: React.FC = () => {
                           ⏳ Chờ Đóng Phí Escrow
                         </span>
                       ) : app.status === 'CANCELLED' ? (
-                        <span className="admin-badge danger" style={{ padding: '6px 12px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5' }}>
-                          ✕ Gia Sư Hủy Nhận Lớp
-                        </span>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <span className="admin-badge danger" style={{ padding: '6px 12px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5' }}>
+                            ✕ Gia Sư Hủy Nhận Lớp
+                          </span>
+                          {canAdminReassignApplication(selectedClass.status, app.status) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Gia sư ${app.tutor?.full_name || 'này'} đã từng HỦY nhận lớp. Bạn có chắc chắn muốn GIAO LẠI LỚP cho gia sư này không?`)) {
+                                  handleAssignTutor(selectedClass.request_id, app.tutor?.tutor_id, app.application_id);
+                                }
+                              }}
+                              className="admin-btn sm secondary"
+                              style={{ fontWeight: 700, color: '#b91c1c', borderColor: '#fca5a5' }}
+                            >
+                              Giao Lại Lớp
+                            </button>
+                          )}
+                        </div>
                       ) : app.status === 'EXPIRED' ? (
-                        <span className="admin-badge warning" style={{ padding: '6px 12px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
-                          ⏱ Hết Hạn Đóng Phí
-                        </span>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <span className="admin-badge warning" style={{ padding: '6px 12px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
+                            ⏱ Hết Hạn Đóng Phí
+                          </span>
+                          {canAdminReassignApplication(selectedClass.status, app.status) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Gia sư ${app.tutor?.full_name || 'này'} đã từng HẾT HẠN đóng phí. Bạn có chắc chắn muốn GIAO LẠI LỚP cho gia sư này không?`)) {
+                                  handleAssignTutor(selectedClass.request_id, app.tutor?.tutor_id, app.application_id);
+                                }
+                              }}
+                              className="admin-btn sm secondary"
+                              style={{ fontWeight: 700, color: '#d97706', borderColor: '#d97706' }}
+                            >
+                              Giao Lại Lớp
+                            </button>
+                          )}
+                        </div>
                       ) : app.status === 'REJECTED' ? (
-                        <span className="admin-badge danger" style={{ padding: '6px 12px' }}>
-                          ✕ Đã Từ Chối
-                        </span>
+                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                          <span className="admin-badge danger" style={{ padding: '6px 12px' }}>
+                            ✕ Đã Từ Chối
+                          </span>
+                          {canAdminReassignApplication(selectedClass.status, app.status) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Đơn của gia sư ${app.tutor?.full_name || 'này'} đã từng BỊ TỪ CHỐI. Bạn có chắc chắn muốn GIAO LẠI LỚP cho gia sư này không?`)) {
+                                  handleAssignTutor(selectedClass.request_id, app.tutor?.tutor_id, app.application_id);
+                                }
+                              }}
+                              className="admin-btn sm secondary"
+                              style={{ fontWeight: 700, color: '#dc2626', borderColor: '#fca5a5' }}
+                            >
+                              Giao Lại Lớp
+                            </button>
+                          )}
+                        </div>
                       ) : (
                         <button
                           type="button"
@@ -1198,6 +1247,27 @@ const AdminClassRequests: React.FC = () => {
                   <span className="admin-badge success" style={{ padding: '8px 16px', fontSize: '13px' }}>
                     ✓ Đã Duyệt Cho Lớp
                   </span>
+                ) : selectedTutorDetail.status === 'CANCELLED' ? (
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <span className="admin-badge danger" style={{ padding: '8px 16px', fontSize: '13px', background: '#fee2e2', color: '#991b1b', border: '1px solid #fca5a5' }}>
+                      ✕ Gia Sư Hủy Nhận Lớp
+                    </span>
+                    {canAdminReassignApplication(selectedClass.status, selectedTutorDetail.status) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Gia sư ${selectedTutorDetail.full_name} đã từng HỦY nhận lớp. Bạn có chắc chắn muốn GIAO LẠI LỚP cho gia sư này không?`)) {
+                            handleAssignTutor(selectedClass.request_id, selectedTutorDetail.tutor_id, selectedTutorDetail.application_id);
+                            setSelectedTutorDetail(null);
+                          }
+                        }}
+                        className="admin-btn secondary"
+                        style={{ fontWeight: 700, padding: '8px 20px', color: '#b91c1c', borderColor: '#fca5a5' }}
+                      >
+                        Giao Lại Lớp
+                      </button>
+                    )}
+                  </div>
                 ) : selectedTutorDetail.status === 'EXPIRED' ? (
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                     <span className="admin-badge warning" style={{ padding: '8px 16px', fontSize: '13px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>

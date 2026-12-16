@@ -16,6 +16,7 @@ import {
 import { toast } from 'react-toastify';
 import axiosClient from '../../../services/axiosClient';
 import { formatGradeLevel } from '../../../utils/formatters';
+import { resolveCurrentTutorEscrowState } from '../../../utils/offlineClassApplicationHelpers';
 import { Pagination } from '../../Pagination';
 
 interface ClassRequestItem {
@@ -473,8 +474,11 @@ export const OfflineClassesTab: React.FC = () => {
               const isCancelledClass = cls.status === 'CANCELLED';
               const isMyApplicationCancelled = cls.my_application_status === 'CANCELLED';
               const isDirected = cls.is_directed_to_me;
-              const isTutorPaid = (cls.payments || []).some((p: any) => p.type === 'TUTOR_PLACEMENT_FEE' && p.status === 'PAID') || cls.tutor_payment_status === 'PAID';
-              const isTutorRefunded = (cls.payments || []).some((p: any) => p.type === 'TUTOR_PLACEMENT_FEE' && p.status === 'REFUNDED');
+              const { isTutorPaid, isTutorRefunded } = resolveCurrentTutorEscrowState(
+                cls.status,
+                cls.tutor_payment_status,
+                cls.payments,
+              );
               const isDeadlineExpired = cls.payment_deadline ? new Date(cls.payment_deadline).getTime() < Date.now() : false;
               const isApplicationExpired = (cls.my_application_status === 'EXPIRED' || cls.status === 'EXPIRED' || (cls.status === 'WAITING_PAYMENT' && isDeadlineExpired && !isTutorPaid)) && !isTutorRefunded && !isCancelledClass && !isMyApplicationCancelled;
               const isWaitingFee = cls.status === 'WAITING_PAYMENT' && cls.is_assigned_to_me && !isApplicationExpired && !isTutorRefunded && !isCancelledClass && !isMyApplicationCancelled;
