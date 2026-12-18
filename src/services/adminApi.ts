@@ -5,6 +5,7 @@ import type {
   UpdatePoliciesPayload,
   UpdatePoliciesResultData,
 } from '../types/policy.types';
+import type { RefundBookingResult, TutorAffectedBookingsData } from '../types/tutorRefund.types';
 
 export const adminApi = {
   // 1. Dashboard Stats
@@ -97,6 +98,20 @@ export const adminApi = {
 
   updatePayoutStatus: async (payoutId: string, status: 'pending' | 'processing' | 'completed' | 'failed') => {
     const response = await axiosClient.patch(`/admin/payouts/${payoutId}/status`, { status });
+    return response.data;
+  },
+
+  // 5b. Hoàn tiền thủ công khi gia sư bị khóa
+  getTutorAffectedBookings: async (tutorId: string): Promise<{ success: boolean; data: TutorAffectedBookingsData; error?: string }> => {
+    const response = await axiosClient.get(`/admin/tutors/${tutorId}/affected-bookings`);
+    return response.data;
+  },
+
+  refundBooking: async (
+    bookingId: string,
+    payload: { amount: number; clawbackFromTutor: boolean; note?: string },
+  ): Promise<{ success: boolean; message?: string; error?: string; data?: RefundBookingResult }> => {
+    const response = await axiosClient.post(`/admin/bookings/${bookingId}/refund`, payload);
     return response.data;
   },
 
