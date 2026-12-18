@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../services/adminApi';
+import { formatTransactionDescription } from '../../utils/transactionFormatters';
 import { CreditCard, DollarSign, ArrowDownLeft, ArrowUpRight, Check, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 
@@ -9,6 +10,7 @@ interface TransactionItem {
   booking_id: string | null;
   amount: string;
   payment_method: string;
+  zalopay_order_id?: string | null;
   description?: string | null;
   status: 'pending' | 'success' | 'failed' | 'refunded';
   created_at: string;
@@ -188,20 +190,59 @@ const TransactionHistory: React.FC = () => {
                     txs.map((tx) => (
                       <tr key={tx.transaction_id}>
                         <td style={{ fontSize: '12px', color: 'var(--admin-text-muted)', fontFamily: 'monospace' }}>
-                          {tx.transaction_id.slice(0, 8)}...
+                          <div>{tx.transaction_id.slice(0, 8)}...</div>
+                          {tx.zalopay_order_id && (
+                            <div style={{ fontSize: '11px', color: '#60a5fa', marginTop: '2px' }}>
+                              {tx.zalopay_order_id}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span style={{ fontWeight: 600 }}>{tx.user?.full_name || tx.user?.email?.split('@')[0] || 'Người dùng'}</span>
                           <span style={{ display: 'block', fontSize: '11px', color: 'var(--admin-text-muted)' }}>{tx.user?.email}</span>
                         </td>
-                        <td style={{ maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={tx.description || tx.booking?.course?.title || 'Đăng ký lớp học'}>
-                          {tx.description || tx.booking?.course?.title || 'Đăng ký lớp học'}
+                        <td
+                          style={{ maxWidth: '250px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                          title={formatTransactionDescription(tx.description) || tx.booking?.course?.title || 'Đăng ký lớp học'}
+                        >
+                          {formatTransactionDescription(tx.description) || tx.booking?.course?.title || 'Đăng ký lớp học'}
                         </td>
-                        <td style={{ color: '#34d399', fontWeight: 600 }}>
+                        <td
+                          style={{
+                            color: tx.status === 'failed' ? '#94a3b8' : '#34d399',
+                            fontWeight: 600,
+                            textDecoration: tx.status === 'failed' ? 'line-through' : 'none',
+                          }}
+                        >
                           <ArrowDownLeft size={14} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
                           {formatPrice(tx.amount)}
                         </td>
-                        <td style={{ textTransform: 'uppercase', fontSize: '12px' }}>{tx.payment_method}</td>
+                        <td>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              padding: '3px 8px',
+                              borderRadius: '6px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              background:
+                                tx.payment_method === 'zalopay'
+                                  ? 'rgba(0, 104, 255, 0.18)'
+                                  : tx.payment_method === 'wallet'
+                                    ? 'rgba(99, 102, 241, 0.18)'
+                                    : 'rgba(148, 163, 184, 0.18)',
+                              color:
+                                tx.payment_method === 'zalopay'
+                                  ? '#60a5fa'
+                                  : tx.payment_method === 'wallet'
+                                    ? '#a5b4fc'
+                                    : '#cbd5e1',
+                            }}
+                          >
+                            {tx.payment_method}
+                          </span>
+                        </td>
                         <td>
                           <span className={`admin-badge ${(tx.status === 'success' || tx.status === 'refunded') ? 'success' : tx.status === 'failed' ? 'danger' : 'warning'}`}>
                             {(tx.status === 'success' || tx.status === 'refunded') ? 'Thành công' : tx.status === 'failed' ? 'Thất bại' : 'Chờ xử lý'}

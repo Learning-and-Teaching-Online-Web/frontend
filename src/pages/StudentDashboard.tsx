@@ -164,6 +164,7 @@ const StudentDashboard: React.FC = () => {
               balance={walletBalance}
               transactions={walletTransactions}
               onDeposit={handlers.handleDeposit}
+              onRefreshWallet={handlers.refreshWalletData}
               formatDate={helpers.formatDate}
             />
           )}

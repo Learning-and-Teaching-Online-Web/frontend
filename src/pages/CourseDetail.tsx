@@ -18,6 +18,7 @@ import {
 } from '../services/quizApi';
 import { LessonQuizPreviewModal } from '../components/teacher/LessonQuizPreviewModal';
 import { bookingApi } from '../services/bookingApi';
+import { paymentApi } from '../services/paymentApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
 import {
@@ -64,6 +65,7 @@ const CourseDetail: React.FC = () => {
   const [selectedLessonModal, setSelectedLessonModal] = useState<any | null>(null);
   const [isFavoriteTutor, setIsFavoriteTutor] = useState<boolean>(false);
   const [myBooking, setMyBooking] = useState<any | null>(null);
+  const [isPayingZaloPay, setIsPayingZaloPay] = useState<boolean>(false);
   const [lessonSummariesById, setLessonSummariesById] = useState<Record<string, LessonSummaryDetailData>>({});
   const [loadingSummaryIds, setLoadingSummaryIds] = useState<Record<string, boolean>>({});
   const [summaryErrorById, setSummaryErrorById] = useState<Record<string, string>>({});
@@ -616,7 +618,7 @@ const CourseDetail: React.FC = () => {
           toast.success('Đăng ký khóa học miễn phí thành công! Đang chuyển đến bảng điều khiển...');
           setTimeout(() => navigate('/student/dashboard'), 1500);
         } else {
-          toast.success('Đăng ký thành công! Vui lòng nhấn nút "Thanh toán ngay bằng Ví" để hoàn tất mua khóa học.');
+          toast.success('Đăng ký thành công! Bạn có thể chọn "Thanh toán bằng Ví" hoặc "Thanh toán qua ZaloPay" ngay bên dưới.');
           setMyBooking({
             booking_id: res.data?.booking_id || res.data?.id,
             payment_status: 'unpaid',
@@ -630,6 +632,31 @@ const CourseDetail: React.FC = () => {
       console.error('Error booking course:', err);
       const msg = err.response?.data?.error || err.message || 'Có lỗi xảy ra khi kết nối hệ thống.';
       toast.error(msg);
+    }
+  };
+
+  const handlePayWithZaloPay = async () => {
+    if (!myBooking?.booking_id || isPayingZaloPay) return;
+    try {
+      setIsPayingZaloPay(true);
+      toast.info('Đang khởi tạo giao dịch ZaloPay...');
+      const res = await paymentApi.createZaloPayOrder({
+        purpose: 'course_booking',
+        bookingId: myBooking.booking_id,
+      });
+      if (res.success && res.data?.orderUrl) {
+        window.location.href = res.data.orderUrl;
+        return;
+      }
+      toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
+    } catch (err: unknown) {
+      const msg =
+        typeof err === 'object' && err !== null && 'response' in err
+          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
+          : undefined;
+      toast.error(msg || 'Không thể kết nối tới cổng thanh toán ZaloPay.');
+    } finally {
+      setIsPayingZaloPay(false);
     }
   };
 
@@ -886,6 +913,31 @@ const CourseDetail: React.FC = () => {
                 >
                   <PlayCircle size={18} /> Vào học ngay ✓
                 </button>
+              ) : permissions.sidebarMode === 'student_pending_payment' && !course.isFree ? (
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="start-now-btn detail-hero-cta-btn"
+                    onClick={handleStartNow}
+                    disabled={isPayingZaloPay}
+                  >
+                    {`💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="start-now-btn detail-hero-cta-btn"
+                    disabled={isPayingZaloPay}
+                    onClick={() => void handlePayWithZaloPay()}
+                    style={{
+                      background: 'linear-gradient(135deg, #0068ff, #004ecc)',
+                      boxShadow: '0 6px 14px -3px rgba(0, 104, 255, 0.4)'
+                    }}
+                  >
+                    {isPayingZaloPay
+                      ? 'Đang chuyển sang ZaloPay...'
+                      : `Thanh toán qua ZaloPay (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -899,9 +951,7 @@ const CourseDetail: React.FC = () => {
                 >
                   {course.isFree
                     ? '🎓 Đăng ký trọn gói miễn phí'
-                    : permissions.sidebarMode === 'student_pending_payment'
-                      ? `💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`
-                      : '💳 Đăng ký khóa học ngay'}
+                    : '💳 Đăng ký khóa học ngay'}
                 </button>
               )}
             </div>

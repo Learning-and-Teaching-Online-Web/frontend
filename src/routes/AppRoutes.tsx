@@ -33,6 +33,7 @@ import OpenClassesPage from '../pages/OpenClassesPage';
 import ClassDetailPage from '../pages/ClassDetailPage';
 import AdminClassRequests from '../pages/admin/AdminClassRequests';
 import ClassroomPage from '../pages/ClassroomPage';
+import PaymentResultPage from '../pages/PaymentResultPage';
 
 const AppRoutes: React.FC = () => {
   return (
@@ -62,6 +63,7 @@ const AppRoutes: React.FC = () => {
       {/* Protected Student routes */}
       <Route element={<ProtectedRoute allowedRoles={['student', 'admin', 'tutor']} redirectPath="/auth" />}>
         <Route path="/classroom/:scheduleId" element={<ClassroomPage />} />
+        <Route path="/payment/zalopay-return" element={<PaymentResultPage />} />
       </Route>
       <Route element={<ProtectedRoute allowedRoles={['student', 'admin']} redirectPath="/auth" />}>
         <Route path="/student/dashboard" element={<StudentDashboard />} />
