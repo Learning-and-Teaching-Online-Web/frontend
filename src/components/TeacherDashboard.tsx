@@ -7,8 +7,6 @@ import {
   FileText,
   CreditCard,
   X,
-  DollarSign,
-  Users,
   Award,
   Globe,
   PlayCircle,
@@ -187,6 +185,16 @@ const TeacherDashboard: React.FC = () => {
   const avatarUrl = tutorProfile?.avatar_url || tutorProfile?.user?.avatar_url;
   const isVerified = tutorProfile?.verified_status === 'approved';
 
+  const handleGoToDeposit = () => {
+    setActiveTab('wallet');
+    window.setTimeout(() => {
+      document.getElementById('wallet-deposit-section')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 150);
+  };
+
   return (
     <div className="dashboard-wrapper">
       <div className="dashboard-container">
@@ -206,7 +214,7 @@ const TeacherDashboard: React.FC = () => {
               }}
             />
 
-            <div style={{ position: 'relative', display: 'inline-block', marginBottom: '12px' }}>
+            <div style={{ position: 'relative', display: 'inline-block', marginBottom: '16px' }}>
               <div
                 className="sidebar-avatar avatar-clickable"
                 onClick={() => avatarInputRef.current?.click()}
@@ -244,8 +252,9 @@ const TeacherDashboard: React.FC = () => {
                 onClick={!isVerified ? () => setActiveTab('profile') : undefined}
                 style={{
                   position: 'absolute',
-                  bottom: '-2px',
-                  right: '-30px',
+                  bottom: '-6px',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
@@ -263,7 +272,7 @@ const TeacherDashboard: React.FC = () => {
                 }}
               >
                 {isVerified ? <ShieldCheck size={12} /> : <AlertCircle size={12} />}
-                {isVerified ? 'Verified' : 'Not verified'}
+                {isVerified ? 'Đã xác minh' : 'Chưa xác minh'}
               </span>
             </div>
             <h3 className="sidebar-name">{displayName}</h3>
@@ -356,70 +365,21 @@ const TeacherDashboard: React.FC = () => {
         {/* MAIN DASHBOARD PANELS */}
         <main className="dashboard-main">
 
-          {/* STATS OVERVIEW CARDS */}
-          <section className="stats-grid">
-            <div className="stat-card">
-              <div className="stat-icon-box earnings">
-                <DollarSign size={24} />
-              </div>
-              <div className="stat-info">
-                <span className="stat-label">Tổng thu nhập</span>
-                <span className="stat-value">{formatVND(stats.totalEarnings)}</span>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon-box students">
-                <Users size={24} />
-              </div>
-              <div className="stat-info">
-                <span className="stat-label">Học sinh đăng ký</span>
-                <span className="stat-value">{stats.totalStudents}</span>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon-box courses">
-                <BookOpen size={24} />
-              </div>
-              <div className="stat-info">
-                <span className="stat-label">Khóa học của tôi</span>
-                <span className="stat-value">{stats.totalCourses}</span>
-              </div>
-            </div>
-
-            <div className="stat-card">
-              <div className="stat-icon-box" style={{ background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', color: '#ffffff' }}>
-                <ClipboardList size={24} />
-              </div>
-              <div className="stat-info">
-                <span className="stat-label">Lớp học Offline</span>
-                <span className="stat-value">{offlineClasses.length}</span>
-              </div>
-            </div>
-
-            {/* Ẩn Đánh giá gia sư theo yêu cầu
-            <div className="stat-card">
-              <div className="stat-icon-box rating">
-                <Star size={24} />
-              </div>
-              <div className="stat-info">
-                <span className="stat-value">{stats.averageRating} / 5</span>
-                <span className="stat-label">Đánh giá gia sư</span>
-              </div>
-            </div>
-            */}
-          </section>
-
           {/* ACTIVE TAB CONTENT */}
           {activeTab === 'overview' && (
             <OverviewTab
+              stats={stats}
               bookings={bookings}
+              classSessions={classSessions}
+              offlineClasses={offlineClasses}
               walletBalance={walletBalance}
+              isApprovedTutor={isApprovedTutor}
               formatVND={formatVND}
               formatDateString={formatDateString}
               setActiveTab={setActiveTab}
               setIsWithdrawModalOpen={setIsWithdrawModalOpen}
+              onGoToDeposit={handleGoToDeposit}
+              onCreateCourse={openCreateCourseModal}
               handleConfirmBooking={handleConfirmBooking}
               handleCancelBooking={handleCancelBooking}
             />

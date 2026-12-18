@@ -57,24 +57,6 @@ function renderMethodBadge(method?: string): React.ReactNode {
       </span>
     );
   }
-  if (normalized === 'mock') {
-    return (
-      <span
-        style={{
-          display: 'inline-block',
-          padding: '2px 8px',
-          borderRadius: '999px',
-          fontSize: '11px',
-          fontWeight: 600,
-          background: '#f1f5f9',
-          color: '#475569',
-          border: '1px solid #cbd5e1',
-        }}
-      >
-        Mock Dev
-      </span>
-    );
-  }
   return (
     <span
       style={{
@@ -181,12 +163,12 @@ export const WalletTab: React.FC<WalletTabProps> = ({
       return;
     }
 
-    // Mock deposit fallback (Dev/Demo)
+    // Nạp trực tiếp vào ví nội bộ
     try {
       setIsSubmitting(true);
       const success = await onDeposit(depositAmount);
       if (success) {
-        toast.success(`Đã nạp thành công ${formatPrice(depositAmount)} vào ví giả lập!`);
+        toast.success(`Đã nạp thành công ${formatPrice(depositAmount)} vào ví!`);
         setDepositAmountText('');
       }
     } catch (err: unknown) {
@@ -302,7 +284,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                 }}
               >
                 <Sparkles size={14} />
-                Nạp thử (Dev)
+                Nạp trực tiếp
               </button>
             )}
           </div>
@@ -424,8 +406,8 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                     ? `Nạp ${formatPrice(depositAmount)} qua ZaloPay`
                     : 'Nạp tiền qua ZaloPay'
                   : depositAmount > 0
-                    ? `Nạp ${formatPrice(depositAmount)} giả lập (Dev)`
-                    : 'Xác nhận nạp tiền giả lập (Dev)'}
+                    ? `Nạp trực tiếp ${formatPrice(depositAmount)}`
+                    : 'Nạp trực tiếp vào ví'}
             </button>
           </form>
         </div>

@@ -59,25 +59,6 @@ function renderMethodBadge(method?: string): React.ReactNode {
       </span>
     );
   }
-  if (normalized === 'mock') {
-    return (
-      <span
-        style={{
-          display: 'inline-block',
-          padding: '2px 8px',
-          borderRadius: '999px',
-          fontSize: '11px',
-          fontWeight: 600,
-          background: '#f1f5f9',
-          color: '#475569',
-          border: '1px solid #cbd5e1',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        Mock Dev
-      </span>
-    );
-  }
   return (
     <span
       style={{
@@ -342,7 +323,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                 }}
               >
                 <Sparkles size={14} />
-                Mock (Dev)
+                Nạp trực tiếp
               </button>
             )}
           </div>
@@ -401,7 +382,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                 }}
               >
                 {isDepositing ? <RefreshCw className="animate-spin" size={16} /> : null}
-                {isDepositing ? 'Đang xử lý...' : depositMode === 'zalopay' ? 'Nạp ZaloPay' : 'Nạp giả lập'}
+                {isDepositing ? 'Đang xử lý...' : depositMode === 'zalopay' ? 'Nạp ZaloPay' : 'Nạp trực tiếp'}
               </button>
             </div>
 

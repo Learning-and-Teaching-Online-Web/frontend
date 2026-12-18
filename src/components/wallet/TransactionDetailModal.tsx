@@ -22,6 +22,14 @@ interface TransactionDetailModalProps {
   isExpense: boolean;
   onClose: () => void;
   onVerified?: () => void | Promise<void>;
+  allowZaloPayRecheck?: boolean;
+  neutralAmount?: boolean;
+  userInfo?: {
+    name: string;
+    email?: string;
+    roleLabel?: string;
+  } | null;
+  customTypeLabel?: string;
 }
 
 const formatVnd = (amount: number): string =>
@@ -44,7 +52,6 @@ const formatDateTime = (isoString?: string | null): string => {
 function getMethodLabel(method?: string): string {
   const normalized = (method || 'wallet').toLowerCase();
   if (normalized === 'zalopay') return 'Cổng thanh toán ZaloPay';
-  if (normalized === 'mock') return 'Nạp tiền giả lập (Dev)';
   return 'Ví nội bộ NovaLearn';
 }
 
@@ -75,6 +82,10 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   isExpense,
   onClose,
   onVerified,
+  allowZaloPayRecheck = true,
+  neutralAmount = false,
+  userInfo = null,
+  customTypeLabel,
 }) => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
@@ -151,6 +162,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   }[transaction.status];
 
   const canRecheckZaloPay =
+    allowZaloPayRecheck &&
     (transaction.payment_method || '').toLowerCase() === 'zalopay' &&
     transaction.status === 'pending' &&
     Boolean(transaction.zalopay_order_id);
@@ -254,12 +266,19 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
               style={{
                 fontSize: '28px',
                 fontWeight: 800,
-                color: transaction.status === 'failed' ? '#94a3b8' : isExpense ? '#dc2626' : '#10b981',
+                color:
+                  transaction.status === 'failed'
+                    ? '#94a3b8'
+                    : neutralAmount
+                      ? '#0f172a'
+                      : isExpense
+                        ? '#dc2626'
+                        : '#10b981',
                 textDecoration: transaction.status === 'failed' ? 'line-through' : 'none',
                 letterSpacing: '-0.5px',
               }}
             >
-              {isExpense ? '-' : '+'}
+              {!neutralAmount ? (isExpense ? '-' : '+') : ''}
               {formatVnd(Number(transaction.amount))}
             </div>
           </div>
@@ -341,6 +360,25 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
               </div>
             )}
 
+            {userInfo && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                <span style={{ color: '#64748b', flexShrink: 0 }}>Người dùng</span>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontWeight: 700, color: '#0f172a' }}>
+                    {userInfo.name}
+                    {userInfo.roleLabel ? (
+                      <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b', marginLeft: '6px' }}>
+                        ({userInfo.roleLabel})
+                      </span>
+                    ) : null}
+                  </div>
+                  {userInfo.email && (
+                    <div style={{ fontSize: '12px', color: '#64748b' }}>{userInfo.email}</div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
               <span style={{ color: '#64748b' }}>Phương thức</span>
               <span style={{ fontWeight: 600, color: '#0f172a' }}>{getMethodLabel(transaction.payment_method)}</span>
@@ -348,7 +386,9 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
               <span style={{ color: '#64748b' }}>Loại giao dịch</span>
-              <span style={{ fontWeight: 600, color: '#0f172a' }}>{getTypeLabel(transaction, isExpense)}</span>
+              <span style={{ fontWeight: 600, color: '#0f172a' }}>
+                {customTypeLabel || getTypeLabel(transaction, isExpense)}
+              </span>
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
