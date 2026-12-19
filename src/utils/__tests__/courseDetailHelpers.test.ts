@@ -180,5 +180,46 @@ describe('courseDetailHelpers', () => {
       })
     ).toBeNull();
   });
+
+  it('chặn đăng ký/thanh toán lại khi gia sư bị khóa hoặc đơn đã được hoàn tiền', () => {
+    // 1. Gia sư bị khóa, học viên có đơn đã hoàn tiền -> hiện thông báo tutor_suspended, không hiện nút thanh toán lại
+    const refundedOnSuspendedTutor = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'student',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'video',
+      tutorAccountStatus: 'suspended',
+      myBooking: { booking_id: 'b-ref', status: 'refunded', payment_status: 'refunded' }
+    });
+    expect(refundedOnSuspendedTutor.sidebarMode).toBe('tutor_suspended');
+    expect(refundedOnSuspendedTutor.canSubmitReview).toBe(false);
+    expect(refundedOnSuspendedTutor.reviewBlockedReason).toContain('hoàn tiền');
+
+    // 2. Gia sư bị khóa, học viên mới chưa mua -> cũng khóa nút đăng ký (tutor_suspended)
+    const newStudentOnSuspendedTutor = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'student',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'online',
+      tutorAccountStatus: 'suspended',
+      myBooking: null
+    });
+    expect(newStudentOnSuspendedTutor.sidebarMode).toBe('tutor_suspended');
+
+    // 3. Nếu sau này gia sư được mở khóa (active), đơn cũ đã refunded không bị nhảy sang student_pending_payment mà cho phép đăng ký đơn mới (enroll_cta)
+    const refundedOnActiveTutor = getCourseDetailPermissions({
+      isAuthenticated: true,
+      userRole: 'student',
+      isAuthor: false,
+      isFree: false,
+      courseType: 'online',
+      tutorAccountStatus: 'active',
+      myBooking: { booking_id: 'b-ref', status: 'refunded', payment_status: 'refunded' }
+    });
+    expect(refundedOnActiveTutor.sidebarMode).toBe('enroll_cta');
+    expect(refundedOnActiveTutor.canSubmitReview).toBe(false);
+  });
 });
 

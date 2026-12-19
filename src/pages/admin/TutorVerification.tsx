@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import TutorRefundPanel from '../../components/admin/TutorRefundPanel';
 import { adminApi } from '../../services/adminApi';
 import { Eye, Check, X, FileText, Clock } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -223,7 +224,7 @@ const TutorVerification: React.FC = () => {
 
   return (
     <AdminLayout title="Quản lý & Duyệt hồ sơ Gia sư">
-      <div style={{ display: 'grid', gridTemplateColumns: selectedTutor ? '1fr 1fr' : '1fr', gap: '24px', alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: selectedTutor ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: '24px', alignItems: 'start' }}>
         
         {/* Tutor list block */}
         <div className="admin-card">
@@ -607,6 +608,8 @@ const TutorVerification: React.FC = () => {
             ) : (
               <div style={{ color: 'var(--admin-text-muted)', fontSize: '13px' }}>Gia sư này chưa đính kèm chứng chỉ nào.</div>
             )}
+
+            <TutorRefundPanel tutorId={selectedTutor.tutor_id} />
           </div>
         )}
       </div>

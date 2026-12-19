@@ -108,6 +108,7 @@ export const mapBackendCourseToFrontend = (beCourse: any) => {
     instructor: beCourse.tutor?.user?.full_name || 'Gia sư',
     instructorAvatar: beCourse.tutor?.user?.avatar_url || null,
     instructorBio: beCourse.tutor?.bio || null,
+    tutorAccountStatus: beCourse.tutor?.user?.status || 'active',
     instructorSpecialization: beCourse.tutor?.specialization || null,
     thumbnail: beCourse.thumbnail_url || 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=500&auto=format&fit=crop&q=60',
     lessonsCount: (beCourse.lessons && beCourse.lessons.length > 0) ? beCourse.lessons.length : (beCourse.total_sessions || 0),

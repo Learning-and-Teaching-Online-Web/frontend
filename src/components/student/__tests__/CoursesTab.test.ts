@@ -18,6 +18,19 @@ describe('CoursesTab resolveLearnCourseAction', () => {
     }
   });
 
+  it('chặn vào học nếu đơn đăng ký đã được hoàn tiền (refunded)', () => {
+    const res = resolveLearnCourseAction({
+      course_id: 'course-1',
+      title: 'Python cơ bản',
+      bookingStatus: 'refunded',
+      paymentStatus: 'refunded'
+    });
+    expect(res.canNavigate).toBe(false);
+    if ('message' in res) {
+      expect(res.message).toContain('hoàn tiền');
+    }
+  });
+
   it('mở thẳng tab chương trình học với khóa Video và giữ mặc định với khóa Online đã thanh toán', () => {
     expect(
       resolveLearnCourseAction({
@@ -72,6 +85,14 @@ describe('shouldDisplayEnrolledCourse', () => {
       shouldDisplayEnrolledCourse({
         bookingStatus: 'cancelled',
         paymentStatus: 'paid',
+        courseStatus: 'published'
+      })
+    ).toBe(false);
+
+    expect(
+      shouldDisplayEnrolledCourse({
+        bookingStatus: 'refunded',
+        paymentStatus: 'refunded',
         courseStatus: 'published'
       })
     ).toBe(false);
