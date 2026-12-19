@@ -19,6 +19,7 @@ export interface WalletTransactionDetailItem {
   zalopay_trans_id?: string | null;
   status: 'pending' | 'success' | 'failed' | 'refunded';
   description: string;
+  admin_note?: string | null;
   paid_at?: string | null;
   created_at: string;
 }
@@ -427,6 +428,27 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                 {formatTransactionDescription(transaction.description)}
               </span>
             </div>
+
+            {transaction.admin_note && transaction.admin_note.trim() && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: '#fffbeb',
+                  border: '1px solid #fde68a',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                }}
+              >
+                <span style={{ color: '#b45309', fontSize: '12.5px', fontWeight: 700 }}>
+                  Ghi chú kết luận từ Admin
+                </span>
+                <span style={{ color: '#78350f', fontSize: '13.5px', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+                  {transaction.admin_note.trim()}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 

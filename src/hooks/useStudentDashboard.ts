@@ -19,6 +19,11 @@ import { quizApi } from '../services/quizApi';
 import axiosClient from '../services/axiosClient';
 import type { StudentClassRequest } from '../components/student/tabs/ClassRequestsTab';
 import { shouldDisplayEnrolledCourse } from '../utils/courseType';
+import {
+  countUpcomingLiveSessions,
+  formatAvgQuizScoreDisplay,
+  pickNextOverviewSession,
+} from '../utils/studentOverviewHelpers';
 import { mapScheduleToDisplayItem, type RawSchedule, type ScheduleDisplayItem } from './sessionMapper';
 import type { QuizPrefillContext } from '../components/student/tabs/QuizzesTab';
 
@@ -532,20 +537,13 @@ export const useStudentDashboard = () => {
     navigate('/');
   };
 
-  // Get active session for overview (next upcoming/ongoing session)
-  const nextSession = classSessions.find(
-    s => s.status === 'upcoming' || s.status === 'scheduled' || s.status === 'ongoing'
-  );
+  // Get active session for overview (prioritize ongoing -> nearest future upcoming -> latest overdue)
+  const nextSession = pickNextOverviewSession(classSessions);
+  const upcomingSessionsCount = countUpcomingLiveSessions(classSessions);
 
   // Quiz statistics
   const totalQuizzes = quizAttempts.length;
-  const avgQuizScore = totalQuizzes > 0 
-    ? (quizAttempts.reduce((sum, q) => sum + q.score, 0) / totalQuizzes).toFixed(1)
-    : 'N/A';
-
-  // Compute Total study hours (mocked from class sessions completed)
-  const completedSessionsCount = classSessions.filter(s => s.status === 'completed').length;
-  const mockStudyHours = completedSessionsCount * 1.5 + 8; // 8 base hours + 1.5 hours per session
+  const avgQuizScore = formatAvgQuizScoreDisplay(quizAttempts.map((q) => q.score));
 
   return {
     isAuthenticated,
@@ -602,9 +600,9 @@ export const useStudentDashboard = () => {
     },
     computed: {
       nextSession,
+      upcomingSessionsCount,
       avgQuizScore,
-      totalQuizzes,
-      mockStudyHours
+      totalQuizzes
     }
   };
 };

@@ -9,6 +9,7 @@ import { formatGradeLevel } from '../utils/formatters';
 import {
   findTutorApplications,
   getApplicationStatusDisplay,
+  isActiveApplicationStatus,
 } from '../utils/offlineClassApplicationHelpers';
 
 interface Application {
@@ -47,6 +48,7 @@ interface ClassRequestDetail {
   other_requirements?: string;
   created_at: string;
   applications?: Application[];
+  my_previous_application?: Application | null;
 }
 
 const ClassDetailPage: React.FC = () => {
@@ -110,12 +112,17 @@ const ClassDetailPage: React.FC = () => {
 
   const {
     activeApplication: myApplication,
-    previousInactiveApplication,
+    previousInactiveApplication: foundInactiveApplication,
   } = findTutorApplications(classDetail?.applications, profileData?.tutor_id, tutorPhone);
+  const previousInactiveApplication =
+    foundInactiveApplication || (!myApplication ? classDetail?.my_previous_application ?? null : null);
   const activeBadgeDisplay = myApplication ? getApplicationStatusDisplay(myApplication.status) : null;
   const previousBadgeDisplay = previousInactiveApplication
     ? getApplicationStatusDisplay(previousInactiveApplication.status)
     : null;
+  const visiblePublicApplications = (classDetail?.applications || []).filter((app) =>
+    isActiveApplicationStatus(app.status)
+  );
 
   const handleApply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,7 +483,7 @@ const ClassDetailPage: React.FC = () => {
             Danh sách Gia sư đăng ký nhận lớp này
           </h3>
 
-          {!classDetail.applications || classDetail.applications.length === 0 ? (
+          {visiblePublicApplications.length === 0 ? (
             <div style={{ padding: '20px', background: '#f8fafc', borderRadius: '8px', textAlign: 'center', color: '#64748b', fontStyle: 'italic' }}>
               Hiện tại chưa có Gia sư nào đăng ký nhận lớp này.
             </div>
@@ -493,7 +500,7 @@ const ClassDetailPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {classDetail.applications.map((app, idx) => (
+                  {visiblePublicApplications.map((app, idx) => (
                     <tr key={app.application_id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                       <td style={{ padding: '10px', fontWeight: '600' }}>{idx + 1}</td>
                       <td style={{ padding: '10px', color: '#0f172a', fontWeight: '600' }}>

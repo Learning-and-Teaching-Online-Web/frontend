@@ -19,12 +19,17 @@ describe('formatTransactionDescription', () => {
     ).toBe('Hoàn tiền hủy lớp Offline (Mã lớp gốc: 83505) - Lý do: Lỗi từ phía Học viên');
   });
 
-  it('chuẩn hóa các mô tả nạp tiền giả lập/thủ công cũ sang tiếng Việt tự nhiên', () => {
+  it('chuẩn hóa các mô tả nạp tiền giả lập/thủ công cũ và bỏ log nội bộ (tự động quét bù)', () => {
     expect(formatTransactionDescription('Nạp tiền giả lập vào ví học viên')).toBe(
       'Nạp tiền vào ví học viên'
     );
     expect(formatTransactionDescription('Nạp tiền giả lập (Mock)')).toBe('Nạp tiền vào ví');
     expect(formatTransactionDescription('Nạp tiền thủ công vào ví (Dev)')).toBe('Nạp tiền vào ví');
+    expect(
+      formatTransactionDescription(
+        'Hoàn tiền 100% học phí tháng đầu escrow MS:89513 do Gia sư từ chối/hủy nhận lớp (tự động quét bù)'
+      )
+    ).toBe('Hoàn tiền 100% học phí tháng đầu escrow MS:89513 do Gia sư từ chối/hủy nhận lớp');
   });
 
   it('giữ nguyên mô tả bình thường và trả chuỗi rỗng khi null/undefined', () => {

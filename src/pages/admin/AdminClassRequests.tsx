@@ -4,7 +4,10 @@ import { toast } from 'react-toastify';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { CheckCircle2, UserCheck, Eye, X, ClipboardList, Filter, Search, Edit3, RotateCcw, AlertTriangle, ChevronLeft, ChevronRight, Award } from 'lucide-react';
 import { formatGradeLevel } from '../../utils/formatters';
-import { canAdminReassignApplication } from '../../utils/offlineClassApplicationHelpers';
+import {
+  canAdminReassignApplication,
+  getRefundRequesterInfo,
+} from '../../utils/offlineClassApplicationHelpers';
 
 interface TutorCertificate {
   cert_id: string;
@@ -81,7 +84,14 @@ interface RefundTicketItem {
   requested_at: string;
   processed_at?: string;
   offline_class?: any;
-  requester?: { email: string; role: string };
+  requester?: {
+    user_id?: string;
+    email?: string;
+    role?: string;
+    student_profile?: { full_name?: string; phone?: string } | null;
+    tutor_profile?: { full_name?: string; phone?: string; tutor_code?: string } | null;
+    admin_profile?: { full_name?: string; phone?: string } | null;
+  };
 }
 
 const AdminClassRequests: React.FC = () => {
@@ -574,7 +584,12 @@ const AdminClassRequests: React.FC = () => {
                                     onClick={() => {
                                       const pendingTicket = (cls as any).refund_tickets?.find((t: any) => t.status === 'PENDING');
                                       if (pendingTicket) {
-                                        setSelectedTicket(pendingTicket);
+                                        setSelectedTicket({
+                                          ...pendingTicket,
+                                          offline_class: pendingTicket.offline_class || {
+                                            class_offline_code: cls.code || (cls as any).class_code,
+                                          },
+                                        });
                                         setTicketFaultType('STUDENT_FAULT');
                                       } else {
                                         setMainTab('refund_tickets');
@@ -753,16 +768,35 @@ const AdminClassRequests: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {paginatedRefundTickets.map((t) => (
+                    {paginatedRefundTickets.map((t) => {
+                      const reqInfo = getRefundRequesterInfo(t);
+                      const cleanClassCode = String(t.offline_class?.class_offline_code || t.class_id.slice(0, 8))
+                        .replace(/^MS:\s*/i, '');
+                      return (
                       <tr key={t.ticket_id}>
                         <td>
                           <span style={{ color: '#f97316', fontWeight: 700 }}>
-                            MS: {t.offline_class?.class_offline_code || t.class_id.slice(0, 8)}
+                            MS: {cleanClassCode}
                           </span>
                         </td>
                         <td>
-                          <div style={{ fontWeight: 600 }}>{getRequesterDisplayName(t)}</div>
-                          <div style={{ fontSize: '11px', color: '#94a3b8' }}>{new Date(t.requested_at).toLocaleString('vi-VN')}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                background: reqInfo.role === 'tutor' ? '#dbeafe' : reqInfo.role === 'student' ? '#fef3c7' : '#f1f5f9',
+                                color: reqInfo.role === 'tutor' ? '#1d4ed8' : reqInfo.role === 'student' ? '#b45309' : '#475569',
+                              }}
+                            >
+                              {reqInfo.roleLabel}
+                            </span>
+                            <span style={{ fontWeight: 600 }}>{reqInfo.displayName}</span>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>{new Date(t.requested_at).toLocaleString('vi-VN')}</div>
                         </td>
                         <td style={{ maxWidth: '240px', fontSize: '13px' }}>
                           {t.reason}
@@ -807,7 +841,8 @@ const AdminClassRequests: React.FC = () => {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -907,13 +942,52 @@ const AdminClassRequests: React.FC = () => {
               </button>
             </div>
 
-            <div style={{ fontSize: '13px', color: '#0f172a', marginBottom: '16px', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '12px 14px', borderRadius: '8px', lineHeight: '1.6' }}>
-              <strong>Mã lớp:</strong> MS: {selectedTicket.offline_class?.class_offline_code || selectedTicket.class_id.slice(0, 8)}
-              <br />
-              <strong>Lý do gửi:</strong> {selectedTicket.reason}
-              <br />
-              <strong>Học phí HV đã đóng:</strong> <span style={{ color: '#059669', fontWeight: 700 }}>{formatCurrency(Number(selectedTicket.student_tuition_amount))}</span> | <strong>Phí GS đã đóng:</strong> <span style={{ color: '#dc2626', fontWeight: 700 }}>{formatCurrency(Number(selectedTicket.tutor_fee_amount))}</span>
-            </div>
+            {(() => {
+              const reqInfo = getRefundRequesterInfo(selectedTicket);
+              const cleanCode = String(
+                selectedTicket.offline_class?.class_offline_code ||
+                selectedTicket.offline_class?.code ||
+                selectedTicket.class_id.slice(0, 8)
+              ).replace(/^MS:\s*/i, '');
+              return (
+                <div style={{ fontSize: '13px', color: '#0f172a', marginBottom: '16px', background: '#f8fafc', border: '1px solid #e2e8f0', padding: '12px 14px', borderRadius: '8px', lineHeight: '1.7' }}>
+                  <div>
+                    <strong>Mã lớp:</strong>{' '}
+                    <span style={{ color: '#ea580c', fontWeight: 800 }}>MS: {cleanCode}</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <strong>Người gửi yêu cầu:</strong>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '1px 8px',
+                        borderRadius: '999px',
+                        fontSize: '11.5px',
+                        fontWeight: 700,
+                        background: reqInfo.role === 'tutor' ? '#dbeafe' : reqInfo.role === 'student' ? '#fef3c7' : '#f1f5f9',
+                        color: reqInfo.role === 'tutor' ? '#1d4ed8' : reqInfo.role === 'student' ? '#b45309' : '#475569',
+                      }}
+                    >
+                      {reqInfo.roleLabel}
+                    </span>
+                    <span style={{ fontWeight: 700 }}>{reqInfo.displayName}</span>
+                    {selectedTicket.requester?.email && (
+                      <span style={{ color: '#64748b', fontSize: '12px' }}>({selectedTicket.requester.email})</span>
+                    )}
+                  </div>
+                  <div>
+                    <strong>Lý do gửi:</strong> {selectedTicket.reason}
+                  </div>
+                  <div>
+                    <strong>Học phí HV đã đóng:</strong>{' '}
+                    <span style={{ color: '#059669', fontWeight: 700 }}>{formatCurrency(Number(selectedTicket.student_tuition_amount))}</span>
+                    {' | '}
+                    <strong>Phí GS đã đóng:</strong>{' '}
+                    <span style={{ color: '#dc2626', fontWeight: 700 }}>{formatCurrency(Number(selectedTicket.tutor_fee_amount))}</span>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div style={{ marginBottom: '16px' }}>
               <label style={{ display: 'block', fontWeight: 700, color: '#0f172a', marginBottom: '8px', fontSize: '14px' }}>
@@ -1374,7 +1448,12 @@ const AdminClassRequests: React.FC = () => {
                             type="button"
                             onClick={() => {
                               setEditModalOpen(false);
-                              setSelectedTicket(t);
+                              setSelectedTicket({
+                                ...t,
+                                offline_class: t.offline_class || {
+                                  class_offline_code: editFormData.code || editFormData.class_code,
+                                },
+                              });
                               setTicketFaultType('STUDENT_FAULT');
                             }}
                             style={{

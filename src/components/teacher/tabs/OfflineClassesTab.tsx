@@ -18,7 +18,9 @@ import axiosClient from '../../../services/axiosClient';
 import { formatGradeLevel } from '../../../utils/formatters';
 import {
   evaluateTutorOfflineCardFlags,
+  getRefundRequesterInfo,
   isEscrowDeadlineExpired,
+  isRefundProtectionExpired,
   resolveCurrentTutorEscrowState,
 } from '../../../utils/offlineClassApplicationHelpers';
 import { Pagination } from '../../Pagination';
@@ -271,6 +273,13 @@ export const OfflineClassesTab: React.FC = () => {
   const handleSubmitRefundTicket = async () => {
     const targetClassId = refundModalItem?.class_id || refundModalItem?.request_id;
     if (!refundModalItem || !targetClassId) return;
+    if (isRefundProtectionExpired(refundModalItem.refund_deadline)) {
+      toast.error('Đã quá thời hạn bảo hộ hủy lớp và hoàn tiền cho lớp học này.');
+      setRefundModalItem(null);
+      setRefundReason('');
+      fetchMyClasses();
+      return;
+    }
     if (!refundReason.trim()) {
       toast.error('Vui lòng nhập lý do yêu cầu hủy/hoàn tiền.');
       return;
@@ -542,7 +551,10 @@ export const OfflineClassesTab: React.FC = () => {
               });
               const isActiveClass = !isCancelledClass && ((cls as any).is_active_offline_class || cls.status === 'ACTIVE') && cls.status !== 'CANCELLED';
               const refundTickets = cls.refund_tickets || (cls as any).refundTickets || [];
-              const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (cls as any).has_pending_refund;
+              const pendingRefundTicket = refundTickets.find((t: any) => t.status === 'PENDING') || null;
+              const hasPendingRefund = Boolean(pendingRefundTicket) || (cls as any).has_pending_refund;
+              const pendingRequester = pendingRefundTicket ? getRefundRequesterInfo(pendingRefundTicket) : null;
+              const isRefundWindowExpired = isRefundProtectionExpired(cls.refund_deadline);
 
             return (
               <div
@@ -755,10 +767,35 @@ export const OfflineClassesTab: React.FC = () => {
                     <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '12px 14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       <div style={{ color: '#b45309', fontWeight: 700, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <Clock size={16} color="#d97706" />
-                        <span>⏳ Đã gửi yêu cầu Hủy lớp & Hoàn tiền!</span>
+                        <span>⏳ Đang có yêu cầu Hủy lớp & Hoàn tiền chờ Admin xử lý</span>
                       </div>
-                      <div style={{ color: '#78350f', fontSize: '0.8rem', lineHeight: '1.4' }}>
-                        Hệ thống đã tiếp nhận yêu cầu. Admin đang tiến hành đối soát minh chứng và sẽ chốt quyết định đền bù hoàn tiền sớm nhất.
+                      {pendingRequester && (
+                        <div style={{ color: '#78350f', fontSize: '0.8rem', lineHeight: '1.45', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          <div>
+                            <strong>Người gửi yêu cầu:</strong>{' '}
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '1px 7px',
+                              borderRadius: '999px',
+                              fontSize: '0.73rem',
+                              fontWeight: 700,
+                              background: pendingRequester.role === 'student' ? '#fef3c7' : '#dbeafe',
+                              color: pendingRequester.role === 'student' ? '#b45309' : '#1d4ed8',
+                              marginRight: '5px',
+                            }}>
+                              {pendingRequester.role === 'tutor' ? 'Gia sư (Bạn)' : pendingRequester.roleLabel}
+                            </span>
+                            <span>{pendingRequester.displayName}</span>
+                          </div>
+                          {pendingRequester.reason && (
+                            <div>
+                              <strong>Lý do hủy:</strong> {pendingRequester.reason}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div style={{ color: '#92400e', fontSize: '0.79rem', lineHeight: '1.4' }}>
+                        Admin đang đối soát minh chứng và sẽ chốt quyết định hoàn tiền sớm nhất.
                       </div>
                     </div>
                   ) : isActiveClass ? (
@@ -766,34 +803,40 @@ export const OfflineClassesTab: React.FC = () => {
                       <div style={{ color: '#166534', fontWeight: 600, fontSize: '0.85rem' }}>
                         ✓ Bạn đã nhận lớp dạy thành công (Phí đã thanh toán)!
                       </div>
-                      {cls.refund_deadline && (
+                      {cls.refund_deadline && !isRefundWindowExpired && (
                         <div style={{ color: '#15803d', fontSize: '0.78rem' }}>
-                          Bảo hộ hủy/hoàn tiền 7 ngày có hiệu lực đến: {new Date(cls.refund_deadline).toLocaleString('vi-VN')}
+                          Bảo hộ hủy/hoàn tiền có hiệu lực đến: {new Date(cls.refund_deadline).toLocaleString('vi-VN')}
                         </div>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setRefundModalItem(cls)}
-                        style={{
-                          marginTop: '4px',
-                          background: '#ffffff',
-                          color: '#dc2626',
-                          border: '1px solid #fca5a5',
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          fontSize: '0.82rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '4px',
-                          width: '100%'
-                        }}
-                      >
-                        <RotateCcw size={14} />
-                        Yêu cầu hủy lớp / Hoàn tiền (7 ngày)
-                      </button>
+                      {isRefundWindowExpired ? (
+                        <div style={{ color: '#64748b', fontSize: '0.78rem' }}>
+                          Đã hết thời hạn bảo hộ hoàn tiền{cls.refund_deadline ? ` (Hạn: ${new Date(cls.refund_deadline).toLocaleString('vi-VN')})` : ''}.
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRefundModalItem(cls)}
+                          style={{
+                            marginTop: '4px',
+                            background: '#ffffff',
+                            color: '#dc2626',
+                            border: '1px solid #fca5a5',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            fontSize: '0.82rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '4px',
+                            width: '100%'
+                          }}
+                        >
+                          <RotateCcw size={14} />
+                          Yêu cầu hủy lớp / Hoàn tiền
+                        </button>
+                      )}
                     </div>
                   ) : isTutorRefunded ? (
                     <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', padding: '12px 14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
