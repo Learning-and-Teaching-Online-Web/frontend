@@ -129,11 +129,15 @@ const StudentDashboard: React.FC = () => {
               enrolledCourses={enrolledCourses}
               classSessions={classSessions}
               quizAttempts={quizAttempts}
+              classRequests={myClassRequests}
+              walletBalance={walletBalance}
               nextSession={computed.nextSession}
+              upcomingSessionsCount={computed.upcomingSessionsCount}
               avgQuizScore={computed.avgQuizScore}
-              mockStudyHours={computed.mockStudyHours}
               formatDate={helpers.formatDate}
               formatTime={helpers.formatTime}
+              onTabChange={setActiveTab}
+              onJoinRoom={(scheduleId) => navigate(`/classroom/${scheduleId}`)}
             />
           )}
 

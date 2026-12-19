@@ -197,5 +197,6 @@ export function formatTransactionDescription(description?: string | null): strin
     .replace(/Nạp tiền giả lập vào ví học viên/gi, 'Nạp tiền vào ví học viên')
     .replace(/Nạp tiền giả lập/gi, 'Nạp tiền vào ví')
     .replace(/Nạp tiền thủ công vào ví/gi, 'Nạp tiền vào ví')
-    .replace(/\s*\((Mock|Dev)\)/gi, '');
+    .replace(/\s*\((Mock|Dev|tự động quét bù)\)/gi, '')
+    .trim();
 }

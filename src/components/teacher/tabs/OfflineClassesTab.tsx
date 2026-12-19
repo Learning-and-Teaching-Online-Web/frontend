@@ -19,7 +19,9 @@ import { useActionLock } from '../../../hooks/useActionLock';
 import { formatGradeLevel } from '../../../utils/formatters';
 import {
   evaluateTutorOfflineCardFlags,
+  getRefundRequesterInfo,
   isEscrowDeadlineExpired,
+  isRefundProtectionExpired,
   resolveCurrentTutorEscrowState,
 } from '../../../utils/offlineClassApplicationHelpers';
 import { Pagination } from '../../Pagination';
@@ -281,6 +283,13 @@ export const OfflineClassesTab: React.FC = () => {
   const handleSubmitRefundTicket = async () => {
     const targetClassId = refundModalItem?.class_id || refundModalItem?.request_id;
     if (!refundModalItem || !targetClassId) return;
+    if (isRefundProtectionExpired(refundModalItem.refund_deadline)) {
+      toast.error('Đã quá thời hạn bảo hộ hủy lớp và hoàn tiền cho lớp học này.');
+      setRefundModalItem(null);
+      setRefundReason('');
+      fetchMyClasses();
+      return;
+    }
     if (!refundReason.trim()) {
       toast.error('Vui lòng nhập lý do yêu cầu hủy/hoàn tiền.');
       return;
@@ -555,13 +564,13 @@ export const OfflineClassesTab: React.FC = () => {
               });
               const isActiveClass = !isCancelledClass && ((cls as any).is_active_offline_class || cls.status === 'ACTIVE') && cls.status !== 'CANCELLED';
               const refundTickets = cls.refund_tickets || (cls as any).refundTickets || [];
-              const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (cls as any).has_pending_refund;
+              const pendingRefundTicket = refundTickets.find((t: any) => t.status === 'PENDING') || null;
+              const hasPendingRefund = Boolean(pendingRefundTicket) || (cls as any).has_pending_refund;
+              const pendingRequester = pendingRefundTicket ? getRefundRequesterInfo(pendingRefundTicket) : null;
+              const isRefundWindowExpired = isRefundProtectionExpired(cls.refund_deadline);
               const studentTuitionPayment = (cls.payments || []).find((p: any) => p.type === 'STUDENT_TUITION');
               const isDepositSettled = Boolean(
                 isActiveClass && studentTuitionPayment && studentTuitionPayment.status === 'PARTIALLY_REFUNDED'
-              );
-              const isProtectionOver = Boolean(
-                cls.refund_deadline && new Date(cls.refund_deadline).getTime() <= Date.now()
               );
 
             return (
@@ -775,10 +784,35 @@ export const OfflineClassesTab: React.FC = () => {
                     <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '12px 14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       <div style={{ color: '#b45309', fontWeight: 700, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <Clock size={16} color="#d97706" />
-                        <span>⏳ Đã gửi yêu cầu Hủy lớp & Hoàn tiền!</span>
+                        <span>⏳ Đang có yêu cầu Hủy lớp & Hoàn tiền chờ Admin xử lý</span>
                       </div>
-                      <div style={{ color: '#78350f', fontSize: '0.8rem', lineHeight: '1.4' }}>
-                        Hệ thống đã tiếp nhận yêu cầu. Admin đang tiến hành đối soát minh chứng và sẽ chốt quyết định đền bù hoàn tiền sớm nhất.
+                      {pendingRequester && (
+                        <div style={{ color: '#78350f', fontSize: '0.8rem', lineHeight: '1.45', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                          <div>
+                            <strong>Người gửi yêu cầu:</strong>{' '}
+                            <span style={{
+                              display: 'inline-block',
+                              padding: '1px 7px',
+                              borderRadius: '999px',
+                              fontSize: '0.73rem',
+                              fontWeight: 700,
+                              background: pendingRequester.role === 'student' ? '#fef3c7' : '#dbeafe',
+                              color: pendingRequester.role === 'student' ? '#b45309' : '#1d4ed8',
+                              marginRight: '5px',
+                            }}>
+                              {pendingRequester.role === 'tutor' ? 'Gia sư (Bạn)' : pendingRequester.roleLabel}
+                            </span>
+                            <span>{pendingRequester.displayName}</span>
+                          </div>
+                          {pendingRequester.reason && (
+                            <div>
+                              <strong>Lý do hủy:</strong> {pendingRequester.reason}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      <div style={{ color: '#92400e', fontSize: '0.79rem', lineHeight: '1.4' }}>
+                        Admin đang đối soát minh chứng và sẽ chốt quyết định hoàn tiền sớm nhất.
                       </div>
                     </div>
                   ) : isActiveClass ? (
@@ -786,9 +820,9 @@ export const OfflineClassesTab: React.FC = () => {
                       <div style={{ color: '#166534', fontWeight: 600, fontSize: '0.85rem' }}>
                         ✓ Bạn đã nhận lớp dạy thành công (Phí đã thanh toán)!
                       </div>
-                      {isDepositSettled || isProtectionOver ? (
+                      {isDepositSettled || isRefundWindowExpired ? (
                         <div style={{ color: '#15803d', fontSize: '0.78rem' }}>
-                          Đã hết thời hạn bảo hộ. Từ tháng sau học viên trả học phí trực tiếp cho bạn.
+                          Đã hết thời hạn bảo hộ{cls.refund_deadline ? ` (Hạn: ${new Date(cls.refund_deadline).toLocaleString('vi-VN')})` : ''}. Từ tháng sau học viên trả học phí trực tiếp cho bạn.
                         </div>
                       ) : (
                         <>

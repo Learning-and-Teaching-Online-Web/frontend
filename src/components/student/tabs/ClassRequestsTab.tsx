@@ -14,7 +14,9 @@ import {
   CreditCard,
   RotateCcw,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Search,
+  Plus
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import axiosClient, { isDuplicateRequestError } from '../../../services/axiosClient';
@@ -22,7 +24,15 @@ import { useActionLock } from '../../../hooks/useActionLock';
 import { formatGradeLevel } from '../../../utils/formatters';
 import {
   canStudentSubmitEscrowPayment,
+  classifyStudentOfflineSubTab,
+  countStudentOfflineSubTabs,
+  getRefundRequesterInfo,
   isEscrowDeadlineExpired,
+  isRefundProtectionExpired,
+  matchesStudentClassSearch,
+  pickDefaultStudentOfflineSubTab,
+  sortStudentOfflineClasses,
+  type StudentOfflineSubTab,
 } from '../../../utils/offlineClassApplicationHelpers';
 import { EditClassRequestModal } from '../modals/EditClassRequestModal';
 
@@ -171,73 +181,43 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
     [onRefresh],
   );
 
-  // Tab filter state: 'ALL' | 'ASSIGNED' | 'OPEN' | 'CANCELLED'
-  const [activeSubTab, setActiveSubTab] = useState<'ALL' | 'ASSIGNED' | 'OPEN' | 'CANCELLED'>('ALL');
+  // 4 mutually-exclusive lifecycle tabs (no messy 'ALL' dumping ground)
+  const counts = useMemo(
+    () => countStudentOfflineSubTabs(classRequests),
+    [classRequests],
+  );
 
-  // Count items by category for tab badges
-  const counts = useMemo(() => {
-    let all = classRequests.length;
-    let assigned = 0;
-    let open = 0;
-    let cancelled = 0;
+  const [activeSubTab, setActiveSubTab] = useState<StudentOfflineSubTab>(() =>
+    pickDefaultStudentOfflineSubTab(countStudentOfflineSubTabs(classRequests)),
+  );
+  const hasUserSelectedTabRef = useRef<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-    classRequests.forEach((item) => {
-      const refundTickets = item.refund_tickets || (item as any).refundTickets || [];
-      const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (item as any).has_pending_refund;
+  // Auto-pick smartest default tab on initial async data load until user manually switches tab
+  useEffect(() => {
+    if (!hasUserSelectedTabRef.current && classRequests.length > 0) {
+      setActiveSubTab(pickDefaultStudentOfflineSubTab(counts));
+    }
+  }, [classRequests.length, counts]);
 
-      const isAssigned =
-        (item.is_active_offline_class && item.status === 'ACTIVE') ||
-        item.status === 'WAITING_PAYMENT' ||
-        item.status === 'WAITING_TUTOR_CONFIRM';
+  const handleSelectSubTab = (tab: StudentOfflineSubTab) => {
+    hasUserSelectedTabRef.current = true;
+    setActiveSubTab(tab);
+  };
 
-      const isOpen =
-        !item.is_active_offline_class &&
-        (item.status === 'OPEN' || item.status === 'PENDING_ADMIN');
+  const isSearchingAll = searchQuery.trim().length > 0;
 
-      const isCancelled =
-        item.status === 'CANCELLED' ||
-        item.status === 'EXPIRED' ||
-        item.status === 'REJECTED' ||
-        hasPendingRefund;
-
-      if (isAssigned) assigned++;
-      if (isOpen) open++;
-      if (isCancelled) cancelled++;
-    });
-
-    return { all, assigned, open, cancelled };
-  }, [classRequests]);
-
-  // Filter requests based on selected sub-tab
+  // When searching by keyword/code -> scan across ALL 4 lifecycle tabs so nothing is missed.
+  // When not searching -> show only classes belonging strictly to activeSubTab, smart-sorted.
   const filteredRequests = useMemo(() => {
-    return classRequests.filter((item) => {
-      if (activeSubTab === 'ALL') return true;
+    if (isSearchingAll) {
+      const matched = classRequests.filter((item) => matchesStudentClassSearch(item, searchQuery));
+      return sortStudentOfflineClasses(matched, 'SEARCH_ALL');
+    }
 
-      const refundTickets = item.refund_tickets || (item as any).refundTickets || [];
-      const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (item as any).has_pending_refund;
-
-      const isAssigned =
-        (item.is_active_offline_class && item.status === 'ACTIVE') ||
-        item.status === 'WAITING_PAYMENT' ||
-        item.status === 'WAITING_TUTOR_CONFIRM';
-
-      const isOpen =
-        !item.is_active_offline_class &&
-        (item.status === 'OPEN' || item.status === 'PENDING_ADMIN');
-
-      const isCancelled =
-        item.status === 'CANCELLED' ||
-        item.status === 'EXPIRED' ||
-        item.status === 'REJECTED' ||
-        hasPendingRefund;
-
-      if (activeSubTab === 'ASSIGNED') return isAssigned;
-      if (activeSubTab === 'OPEN') return isOpen;
-      if (activeSubTab === 'CANCELLED') return isCancelled;
-
-      return true;
-    });
-  }, [classRequests, activeSubTab]);
+    const inTab = classRequests.filter((item) => classifyStudentOfflineSubTab(item) === activeSubTab);
+    return sortStudentOfflineClasses(inTab, activeSubTab);
+  }, [classRequests, activeSubTab, searchQuery, isSearchingAll]);
 
   // Pagination states (3 items per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -245,7 +225,7 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [classRequests, activeSubTab]);
+  }, [classRequests, activeSubTab, searchQuery]);
 
   const totalPages = Math.ceil(filteredRequests.length / ITEMS_PER_PAGE);
   const paginatedList = filteredRequests.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
@@ -452,6 +432,13 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
 
   const handleSubmitRefundTicket = async () => {
     if (!refundModalItem || !refundModalItem.class_id) return;
+    if (isRefundProtectionExpired(refundModalItem.refund_deadline)) {
+      toast.error('Đã quá thời hạn bảo hộ hủy lớp và hoàn tiền cho lớp học này.');
+      setRefundModalItem(null);
+      setRefundReason('');
+      onRefresh();
+      return;
+    }
     if (!refundReason.trim()) {
       toast.error('Vui lòng nhập lý do yêu cầu hủy/hoàn tiền.');
       return;
@@ -479,152 +466,271 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
 
   return (
     <div className="tab-content-container">
-      <div className="tab-header" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="tab-header" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <ClipboardList className="tab-title-icon" size={24} style={{ color: 'var(--primary)' }} />
             Yêu cầu tìm gia sư & Lớp Offline của tôi
           </h2>
           <p style={{ margin: '4px 0 0 0', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-            Quản lý các lớp yêu cầu, hoàn tất nộp học phí tháng đầu (escrow) và gửi yêu cầu hoàn tiền trong 7 ngày đầu nếu gặp sự cố.
+            Mỗi lớp được phân tách rõ theo từng giai đoạn: Chờ thanh toán, Lớp đã giao, Đang tìm gia sư và Đã hủy / Hết hạn.
           </p>
         </div>
+        <Link
+          to="/tim-gia-su"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '9px 16px',
+            background: 'var(--primary, #2563eb)',
+            color: '#ffffff',
+            borderRadius: '10px',
+            textDecoration: 'none',
+            fontWeight: 700,
+            fontSize: '0.86rem',
+            whiteSpace: 'nowrap',
+            boxShadow: '0 2px 8px rgba(37, 99, 235, 0.22)',
+          }}
+        >
+          <Plus size={16} />
+          Đăng tìm gia sư mới
+        </Link>
       </div>
 
-      {/* SUB-TABS FILTER BAR */}
+      {/* SEARCH BAR */}
+      <div style={{ marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ position: 'relative', flex: '1 1 320px', maxWidth: '460px' }}>
+          <Search
+            size={16}
+            style={{
+              position: 'absolute',
+              left: '12px',
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: '#94a3b8',
+              pointerEvents: 'none',
+            }}
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm theo mã lớp (VD: 89513 hoặc MS: 89513), môn học, địa chỉ, gia sư..."
+            aria-label="Tìm kiếm mã lớp hoặc thông tin lớp học"
+            style={{
+              width: '100%',
+              padding: '9px 36px 9px 36px',
+              borderRadius: '10px',
+              border: '1px solid #cbd5e1',
+              fontSize: '0.88rem',
+              outline: 'none',
+              background: '#ffffff',
+              color: '#0f172a',
+              boxSizing: 'border-box',
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Xóa từ khóa tìm kiếm"
+              style={{
+                position: 'absolute',
+                right: '8px',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                border: 'none',
+                background: '#f1f5f9',
+                color: '#64748b',
+                borderRadius: '50%',
+                width: '22px',
+                height: '22px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+        {isSearchingAll && (
+          <span
+            style={{
+              fontSize: '0.82rem',
+              color: '#1d4ed8',
+              background: '#eff6ff',
+              border: '1px solid #bfdbfe',
+              padding: '5px 11px',
+              borderRadius: '999px',
+              fontWeight: 600,
+            }}
+          >
+            Đang tìm trên tất cả các nhóm • Tìm thấy <strong>{filteredRequests.length}</strong> lớp phù hợp
+          </span>
+        )}
+      </div>
+
+      {/* SUB-TABS FILTER BAR (4 mutually-exclusive lifecycle tabs) */}
       <div style={{
         display: 'flex',
         gap: '8px',
         flexWrap: 'wrap',
         marginBottom: '20px',
         borderBottom: '1px solid #e2e8f0',
-        paddingBottom: '12px'
+        paddingBottom: '12px',
+        opacity: isSearchingAll ? 0.65 : 1,
+        transition: 'opacity 0.15s ease',
       }}>
         <button
           type="button"
-          onClick={() => setActiveSubTab('ALL')}
+          onClick={() => {
+            if (isSearchingAll) setSearchQuery('');
+            handleSelectSubTab('WAITING_PAYMENT');
+          }}
           style={{
             padding: '8px 16px',
             borderRadius: '20px',
-            border: activeSubTab === 'ALL' ? 'none' : '1px solid #cbd5e1',
-            background: activeSubTab === 'ALL' ? 'var(--primary, #2563eb)' : '#ffffff',
-            color: activeSubTab === 'ALL' ? '#ffffff' : '#475569',
-            fontWeight: activeSubTab === 'ALL' ? 700 : 600,
+            border: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT' ? 'none' : '1px solid #cbd5e1',
+            background: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT' ? '#d97706' : '#ffffff',
+            color: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT' ? '#ffffff' : '#475569',
+            fontWeight: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT' ? 700 : 600,
             fontSize: '0.88rem',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             transition: 'all 0.15s ease',
-            boxShadow: activeSubTab === 'ALL' ? '0 2px 6px rgba(37, 99, 235, 0.25)' : 'none'
+            boxShadow: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT' ? '0 2px 6px rgba(217, 119, 6, 0.25)' : 'none'
           }}
         >
-          <span>Tất cả</span>
+          <span>Chờ thanh toán</span>
           <span style={{
-            background: activeSubTab === 'ALL' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
-            color: activeSubTab === 'ALL' ? '#ffffff' : '#64748b',
+            background: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT'
+              ? 'rgba(255,255,255,0.25)'
+              : counts.WAITING_PAYMENT > 0
+                ? '#fef3c7'
+                : '#f1f5f9',
+            color: !isSearchingAll && activeSubTab === 'WAITING_PAYMENT'
+              ? '#ffffff'
+              : counts.WAITING_PAYMENT > 0
+                ? '#b45309'
+                : '#64748b',
             borderRadius: '10px',
             padding: '2px 8px',
             fontSize: '0.78rem',
             fontWeight: 700
           }}>
-            {counts.all}
+            {counts.WAITING_PAYMENT}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveSubTab('ASSIGNED')}
+          onClick={() => {
+            if (isSearchingAll) setSearchQuery('');
+            handleSelectSubTab('ASSIGNED');
+          }}
           style={{
             padding: '8px 16px',
             borderRadius: '20px',
-            border: activeSubTab === 'ASSIGNED' ? 'none' : '1px solid #cbd5e1',
-            background: activeSubTab === 'ASSIGNED' ? '#16a34a' : '#ffffff',
-            color: activeSubTab === 'ASSIGNED' ? '#ffffff' : '#475569',
-            fontWeight: activeSubTab === 'ASSIGNED' ? 700 : 600,
+            border: !isSearchingAll && activeSubTab === 'ASSIGNED' ? 'none' : '1px solid #cbd5e1',
+            background: !isSearchingAll && activeSubTab === 'ASSIGNED' ? '#16a34a' : '#ffffff',
+            color: !isSearchingAll && activeSubTab === 'ASSIGNED' ? '#ffffff' : '#475569',
+            fontWeight: !isSearchingAll && activeSubTab === 'ASSIGNED' ? 700 : 600,
             fontSize: '0.88rem',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             transition: 'all 0.15s ease',
-            boxShadow: activeSubTab === 'ASSIGNED' ? '0 2px 6px rgba(22, 163, 74, 0.25)' : 'none'
+            boxShadow: !isSearchingAll && activeSubTab === 'ASSIGNED' ? '0 2px 6px rgba(22, 163, 74, 0.25)' : 'none'
           }}
         >
           <span>Lớp đã giao</span>
           <span style={{
-            background: activeSubTab === 'ASSIGNED' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
-            color: activeSubTab === 'ASSIGNED' ? '#ffffff' : '#64748b',
+            background: !isSearchingAll && activeSubTab === 'ASSIGNED' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
+            color: !isSearchingAll && activeSubTab === 'ASSIGNED' ? '#ffffff' : '#64748b',
             borderRadius: '10px',
             padding: '2px 8px',
             fontSize: '0.78rem',
             fontWeight: 700
           }}>
-            {counts.assigned}
+            {counts.ASSIGNED}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveSubTab('OPEN')}
+          onClick={() => {
+            if (isSearchingAll) setSearchQuery('');
+            handleSelectSubTab('OPEN');
+          }}
           style={{
             padding: '8px 16px',
             borderRadius: '20px',
-            border: activeSubTab === 'OPEN' ? 'none' : '1px solid #cbd5e1',
-            background: activeSubTab === 'OPEN' ? '#2563eb' : '#ffffff',
-            color: activeSubTab === 'OPEN' ? '#ffffff' : '#475569',
-            fontWeight: activeSubTab === 'OPEN' ? 700 : 600,
+            border: !isSearchingAll && activeSubTab === 'OPEN' ? 'none' : '1px solid #cbd5e1',
+            background: !isSearchingAll && activeSubTab === 'OPEN' ? '#2563eb' : '#ffffff',
+            color: !isSearchingAll && activeSubTab === 'OPEN' ? '#ffffff' : '#475569',
+            fontWeight: !isSearchingAll && activeSubTab === 'OPEN' ? 700 : 600,
             fontSize: '0.88rem',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             transition: 'all 0.15s ease',
-            boxShadow: activeSubTab === 'OPEN' ? '0 2px 6px rgba(37, 99, 235, 0.25)' : 'none'
+            boxShadow: !isSearchingAll && activeSubTab === 'OPEN' ? '0 2px 6px rgba(37, 99, 235, 0.25)' : 'none'
           }}
         >
-          <span>Lớp đang đăng công khai</span>
+          <span>Đang tìm gia sư</span>
           <span style={{
-            background: activeSubTab === 'OPEN' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
-            color: activeSubTab === 'OPEN' ? '#ffffff' : '#64748b',
+            background: !isSearchingAll && activeSubTab === 'OPEN' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
+            color: !isSearchingAll && activeSubTab === 'OPEN' ? '#ffffff' : '#64748b',
             borderRadius: '10px',
             padding: '2px 8px',
             fontSize: '0.78rem',
             fontWeight: 700
           }}>
-            {counts.open}
+            {counts.OPEN}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveSubTab('CANCELLED')}
+          onClick={() => {
+            if (isSearchingAll) setSearchQuery('');
+            handleSelectSubTab('CANCELLED');
+          }}
           style={{
             padding: '8px 16px',
             borderRadius: '20px',
-            border: activeSubTab === 'CANCELLED' ? 'none' : '1px solid #cbd5e1',
-            background: activeSubTab === 'CANCELLED' ? '#dc2626' : '#ffffff',
-            color: activeSubTab === 'CANCELLED' ? '#ffffff' : '#475569',
-            fontWeight: activeSubTab === 'CANCELLED' ? 700 : 600,
+            border: !isSearchingAll && activeSubTab === 'CANCELLED' ? 'none' : '1px solid #cbd5e1',
+            background: !isSearchingAll && activeSubTab === 'CANCELLED' ? '#dc2626' : '#ffffff',
+            color: !isSearchingAll && activeSubTab === 'CANCELLED' ? '#ffffff' : '#475569',
+            fontWeight: !isSearchingAll && activeSubTab === 'CANCELLED' ? 700 : 600,
             fontSize: '0.88rem',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
             transition: 'all 0.15s ease',
-            boxShadow: activeSubTab === 'CANCELLED' ? '0 2px 6px rgba(220, 38, 38, 0.25)' : 'none'
+            boxShadow: !isSearchingAll && activeSubTab === 'CANCELLED' ? '0 2px 6px rgba(220, 38, 38, 0.25)' : 'none'
           }}
         >
-          <span>Lớp đã hủy / Hết hạn</span>
+          <span>Đã hủy / Hết hạn</span>
           <span style={{
-            background: activeSubTab === 'CANCELLED' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
-            color: activeSubTab === 'CANCELLED' ? '#ffffff' : '#64748b',
+            background: !isSearchingAll && activeSubTab === 'CANCELLED' ? 'rgba(255,255,255,0.25)' : '#f1f5f9',
+            color: !isSearchingAll && activeSubTab === 'CANCELLED' ? '#ffffff' : '#64748b',
             borderRadius: '10px',
             padding: '2px 8px',
             fontSize: '0.78rem',
             fontWeight: 700
           }}>
-            {counts.cancelled}
+            {counts.CANCELLED}
           </span>
         </button>
       </div>
@@ -646,9 +752,15 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
       ) : filteredRequests.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px 24px', background: '#f8fafc', borderRadius: '12px', border: '1px dashed #cbd5e1' }}>
           <ClipboardList size={40} style={{ color: '#94a3b8', marginBottom: '12px' }} />
-          <h3 style={{ color: '#334155', margin: '0 0 8px 0', fontSize: '1.05rem' }}>Không có bài đăng / lớp học nào trong danh mục này</h3>
+          <h3 style={{ color: '#334155', margin: '0 0 8px 0', fontSize: '1.05rem' }}>
+            {searchQuery.trim()
+              ? `Không tìm thấy lớp học khớp với "${searchQuery.trim()}"`
+              : 'Không có bài đăng / lớp học nào trong danh mục này'}
+          </h3>
           <p style={{ color: '#64748b', fontSize: '0.88rem', margin: 0 }}>
-            Vui lòng chọn danh mục khác để xem chi tiết các lớp yêu cầu của bạn.
+            {searchQuery.trim()
+              ? 'Hãy thử kiểm tra lại mã lớp hoặc xóa từ khóa tìm kiếm.'
+              : 'Vui lòng chọn danh mục khác để xem chi tiết các lớp yêu cầu của bạn.'}
           </p>
         </div>
       ) : (
@@ -666,10 +778,12 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
             });
 
             const refundTickets = item.refund_tickets || (item as any).refundTickets || [];
-            const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (item as any).has_pending_refund;
+            const pendingRefundTicket = refundTickets.find((t: any) => t.status === 'PENDING') || null;
+            const hasPendingRefund = Boolean(pendingRefundTicket) || (item as any).has_pending_refund;
+            const pendingRequester = pendingRefundTicket ? getRefundRequesterInfo(pendingRefundTicket) : null;
+            const isRefundWindowExpired = isRefundProtectionExpired(item.refund_deadline);
             const tuitionPayment = (item.payments || []).find((p: any) => p.type === 'STUDENT_TUITION');
             const isDepositSettled = Boolean(isActiveClass && tuitionPayment && tuitionPayment.status === 'PARTIALLY_REFUNDED');
-            const isProtectionOver = Boolean(item.refund_deadline && new Date(item.refund_deadline).getTime() <= Date.now());
             const depositPaid = tuitionPayment ? Number(tuitionPayment.paid_amount ?? tuitionPayment.required_amount ?? 0) : 0;
             const depositReturned = tuitionPayment ? Number(tuitionPayment.refunded_amount ?? 0) : 0;
             const depositReturnPercent = depositPaid > 0 ? Math.round((depositReturned / depositPaid) * 100) : 0;
@@ -952,10 +1066,35 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                   <div style={{ background: '#fffbeb', border: '1px solid #fde68a', padding: '14px', borderRadius: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <div style={{ color: '#b45309', fontWeight: 700, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <Clock size={18} color="#d97706" />
-                      <span>⏳ Đã gửi yêu cầu Hủy lớp & Hoàn tiền!</span>
+                      <span>⏳ Đang có yêu cầu Hủy lớp & Hoàn tiền chờ Admin xử lý</span>
                     </div>
-                    <p style={{ color: '#78350f', fontSize: '0.83rem', margin: 0, lineHeight: '1.4' }}>
-                      Hệ thống đã tiếp nhận đơn yêu cầu của bạn. Admin đang tiến hành xem xét minh chứng và chốt quyết định đền bù hoàn tiền trong thời gian sớm nhất.
+                    {pendingRequester && (
+                      <div style={{ fontSize: '0.83rem', color: '#78350f', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <div>
+                          <strong>Người gửi yêu cầu:</strong>{' '}
+                          <span style={{
+                            display: 'inline-block',
+                            padding: '1px 8px',
+                            borderRadius: '999px',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            background: pendingRequester.role === 'tutor' ? '#dbeafe' : '#fef3c7',
+                            color: pendingRequester.role === 'tutor' ? '#1d4ed8' : '#b45309',
+                            marginRight: '6px',
+                          }}>
+                            {pendingRequester.role === 'student' ? 'Học viên (Bạn)' : pendingRequester.roleLabel}
+                          </span>
+                          <span>{pendingRequester.displayName}</span>
+                        </div>
+                        {pendingRequester.reason && (
+                          <div>
+                            <strong>Lý do hủy:</strong> {pendingRequester.reason}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <p style={{ color: '#92400e', fontSize: '0.82rem', margin: 0, lineHeight: '1.4' }}>
+                      Admin đang xem xét minh chứng và sẽ chốt quyết định hoàn tiền trong thời gian sớm nhất.
                     </p>
                   </div>
                 ) : isActiveClass ? (
@@ -968,7 +1107,7 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                         <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
                           Đã hoàn {depositReturnPercent}% học phí tháng đầu ({depositReturned.toLocaleString('vi-VN')}đ) về ví. Từ tháng sau bạn trả học phí trực tiếp cho gia sư.
                         </span>
-                      ) : item.refund_deadline && !isProtectionOver ? (
+                      ) : item.refund_deadline && !isRefundWindowExpired ? (
                         <>
                           <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
                             Thời hạn bảo hộ hủy/hoàn tiền có hiệu lực đến: {new Date(item.refund_deadline).toLocaleString('vi-VN')}
@@ -977,33 +1116,35 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                             Hết thời hạn bảo hộ mà không có khiếu nại, phần lớn học phí tháng đầu (theo chính sách hiện hành) sẽ tự động hoàn về ví của bạn.
                           </span>
                         </>
-                      ) : item.refund_deadline ? (
+                      ) : item.refund_deadline || isRefundWindowExpired ? (
                         <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
-                          Đã hết thời hạn bảo hộ. Hệ thống đang chốt và hoàn học phí tháng đầu về ví của bạn.
+                          Đã hết thời hạn bảo hộ{item.refund_deadline ? ` (Hạn: ${new Date(item.refund_deadline).toLocaleString('vi-VN')})` : ''}. Hệ thống đang chốt và hoàn học phí tháng đầu về ví của bạn.
                         </span>
                       ) : null}
                     </div>
 
-                    {!isDepositSettled && !isProtectionOver && <button
-                      type="button"
-                      onClick={() => setRefundModalItem(item)}
-                      style={{
-                        background: '#ffffff',
-                        color: '#dc2626',
-                        border: '1px solid #fca5a5',
-                        padding: '6px 14px',
-                        borderRadius: '8px',
-                        fontSize: '0.82rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px'
-                      }}
-                    >
-                      <RotateCcw size={14} />
-                      Yêu cầu hủy lớp / Hoàn tiền
-                    </button>}
+                    {!isDepositSettled && !isRefundWindowExpired && (
+                      <button
+                        type="button"
+                        onClick={() => setRefundModalItem(item)}
+                        style={{
+                          background: '#ffffff',
+                          color: '#dc2626',
+                          border: '1px solid #fca5a5',
+                          padding: '6px 14px',
+                          borderRadius: '8px',
+                          fontSize: '0.82rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <RotateCcw size={14} />
+                        Yêu cầu hủy lớp / Hoàn tiền
+                      </button>
+                    )}
                   </div>
                 ) : null}
 

@@ -101,13 +101,31 @@ export const adminApi = {
     return response.data;
   },
 
+  getCommissionLogs: async (params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    sourceType?: string;
+    status?: string;
+  }) => {
+    const response = await axiosClient.get('/admin/commission-logs', { params });
+    return response.data;
+  },
+
   getPayouts: async (params: { status?: string; page?: number; limit?: number }) => {
     const response = await axiosClient.get('/admin/payouts', { params });
     return response.data;
   },
 
-  updatePayoutStatus: async (payoutId: string, status: 'pending' | 'processing' | 'completed' | 'failed') => {
-    const response = await axiosClient.patch(`/admin/payouts/${payoutId}/status`, { status });
+  updatePayoutStatus: async (
+    payoutId: string,
+    status: 'pending' | 'processing' | 'completed' | 'failed',
+    adminNote?: string
+  ) => {
+    const response = await axiosClient.patch(`/admin/payouts/${payoutId}/status`, {
+      status,
+      ...(adminNote ? { admin_note: adminNote } : {}),
+    });
     return response.data;
   },
 
