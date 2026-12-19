@@ -246,7 +246,18 @@ const PaymentResultPage: React.FC = () => {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
                     <span style={{ color: '#64748b' }}>Số tiền</span>
-                    <span style={{ fontWeight: 800, color: '#10b981', fontSize: '16px' }}>
+                    <span
+                      style={{
+                        fontWeight: 800,
+                        color:
+                          phase === 'success'
+                            ? '#10b981'
+                            : phase === 'pending'
+                              ? '#d97706'
+                              : '#64748b',
+                        fontSize: '16px',
+                      }}
+                    >
                       {formatVnd(result.amount)}
                     </span>
                   </div>
@@ -359,25 +370,27 @@ const PaymentResultPage: React.FC = () => {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => navigate(walletDashboardPath)}
-              style={{
-                padding: '12px 20px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                background: '#f8fafc',
-                color: '#334155',
-                fontWeight: 600,
-                fontSize: '14px',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-              }}
-            >
-              <ArrowLeft size={16} /> Về trang quản lý Ví
-            </button>
+            {!(phase === 'success' && result?.purpose !== 'course_booking') && (
+              <button
+                type="button"
+                onClick={() => navigate(walletDashboardPath)}
+                style={{
+                  padding: '12px 20px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  background: '#f8fafc',
+                  color: '#334155',
+                  fontWeight: 600,
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <ArrowLeft size={16} /> Về trang quản lý Ví
+              </button>
+            )}
           </div>
 
           <div

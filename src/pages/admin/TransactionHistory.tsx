@@ -1,7 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../services/adminApi';
-import { formatTransactionDescription } from '../../utils/transactionFormatters';
+import type { TransactionCategory, TransactionDirection } from '../../types/payment.types';
+import {
+  formatTransactionDescription,
+  resolveTransactionMeta,
+} from '../../utils/transactionFormatters';
 import {
   TransactionDetailModal,
   type WalletTransactionDetailItem,
@@ -14,6 +19,8 @@ interface TransactionItem {
   booking_id: string | null;
   amount: string;
   payment_method: string;
+  category?: TransactionCategory | null;
+  direction?: TransactionDirection | null;
   zalopay_order_id?: string | null;
   zalopay_trans_id?: string | null;
   description?: string | null;
@@ -32,101 +39,26 @@ interface TransactionItem {
   } | null;
 }
 
-interface AdminTxTypeMeta {
-  label: string;
-  detailLabel: string;
-  color: string;
-  bg: string;
-  border: string;
-  modalType: WalletTransactionDetailItem['type'];
-  isExpense: boolean;
-}
-
-function classifyAdminTransaction(tx: TransactionItem): AdminTxTypeMeta {
-  const desc = (tx.description || '').toLowerCase();
-  const method = (tx.payment_method || '').toLowerCase();
-  const role = (tx.user?.role || '').toLowerCase();
-
-  if (tx.status === 'refunded' || desc.includes('hoàn tiền') || desc.includes('hoàn phí') || desc.includes('hoàn lại')) {
-    return {
-      label: 'Hoàn tiền',
-      detailLabel: 'Hoàn tiền vào ví',
-      color: '#1d4ed8',
-      bg: '#eff6ff',
-      border: '#bfdbfe',
-      modalType: 'deposit',
-      isExpense: false,
-    };
-  }
-
-  if (desc.includes('rút tiền')) {
-    return {
-      label: 'Rút tiền',
-      detailLabel: 'Rút tiền về ngân hàng',
-      color: '#b45309',
-      bg: '#fffbeb',
-      border: '#fde68a',
-      modalType: 'withdrawal',
-      isExpense: true,
-    };
-  }
-
-  if (desc.includes('nạp tiền') || (method === 'zalopay' && !tx.booking_id && !desc.includes('thanh toán'))) {
-    return {
-      label: 'Nạp tiền',
-      detailLabel: 'Nạp tiền vào ví',
-      color: '#047857',
-      bg: '#ecfdf5',
-      border: '#a7f3d0',
-      modalType: 'deposit',
-      isExpense: false,
-    };
-  }
-
-  if (desc.includes('phí nhận lớp') || desc.includes('khấu trừ')) {
-    return {
-      label: 'Phí nhận lớp',
-      detailLabel: 'Phí nhận lớp Offline',
-      color: '#c2410c',
-      bg: '#fff7ed',
-      border: '#fed7aa',
-      modalType: 'expense',
-      isExpense: true,
-    };
-  }
-
-  if (desc.includes('nhận học phí') || desc.includes('thu nhập') || (role === 'tutor' && Boolean(tx.booking_id))) {
-    return {
-      label: 'Nhận học phí',
-      detailLabel: 'Thu nhập giảng dạy',
-      color: '#0f766e',
-      bg: '#f0fdfa',
-      border: '#99f6e4',
-      modalType: 'earning',
-      isExpense: false,
-    };
-  }
-
-  if (desc.includes('thanh toán') || Boolean(tx.booking_id)) {
-    return {
-      label: 'Thanh toán',
-      detailLabel: 'Thanh toán học phí',
-      color: '#4338ca',
-      bg: '#eef2ff',
-      border: '#c7d2fe',
-      modalType: 'expense',
-      isExpense: true,
-    };
-  }
-
+function classifyAdminTransaction(tx: TransactionItem) {
+  const meta = resolveTransactionMeta({
+    category: tx.category,
+    direction: tx.direction,
+    status: tx.status,
+    payment_method: tx.payment_method,
+    description: tx.description,
+    booking_id: tx.booking_id,
+    userRole: tx.user?.role,
+  });
   return {
-    label: 'Giao dịch khác',
-    detailLabel: 'Giao dịch hệ thống',
-    color: '#475569',
-    bg: '#f1f5f9',
-    border: '#cbd5e1',
-    modalType: 'deposit',
-    isExpense: false,
+    label: meta.category === 'course_earning' ? 'Nhận học phí' : meta.shortLabel,
+    detailLabel: meta.detailLabel,
+    color: meta.color,
+    bg: meta.bg,
+    border: meta.border,
+    modalType: meta.modalType,
+    isExpense: meta.isExpense,
+    category: meta.category,
+    direction: meta.direction,
   };
 }
 
@@ -155,7 +87,13 @@ interface PayoutItem {
 }
 
 const TransactionHistory: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'transactions' | 'payouts'>('transactions');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: 'transactions' | 'payouts' =
+    searchParams.get('tab') === 'payouts' ? 'payouts' : 'transactions';
+
+  const switchTab = (tab: 'transactions' | 'payouts') => {
+    setSearchParams(tab === 'payouts' ? { tab: 'payouts' } : {});
+  };
   
   // Transactions states
   const [txs, setTxs] = useState<TransactionItem[]>([]);
@@ -183,36 +121,13 @@ const TransactionHistory: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [txSearchInput]);
 
-  const fetchTransactions = async () => {
-    setTxsLoading(true);
-    try {
-      const response = await adminApi.getTransactions({
-        page: txsPage,
-        limit: 10,
-        search: txSearch || undefined,
-        paymentMethod: txMethodFilter || undefined,
-        status: txStatusFilter || undefined,
-      });
-      if (response.success) {
-        setTxs(response.transactions);
-        setTxsTotal(response.total);
-      } else {
-        toast.error('Lấy lịch sử giao dịch thất bại.');
-      }
-    } catch (error) {
-      toast.error('Lỗi kết nối lịch sử giao dịch.');
-    } finally {
-      setTxsLoading(false);
-    }
-  };
-
-  const fetchPayouts = async () => {
+  const reloadPayouts = useCallback(async () => {
     setPayoutsLoading(true);
     try {
       const response = await adminApi.getPayouts({
         status: payoutStatusFilter || undefined,
         page: payoutsPage,
-        limit: 10
+        limit: 10,
       });
       if (response.success) {
         setPayouts(response.payouts);
@@ -220,19 +135,75 @@ const TransactionHistory: React.FC = () => {
       } else {
         toast.error('Lấy danh sách yêu cầu rút tiền thất bại.');
       }
-    } catch (error) {
+    } catch {
       toast.error('Lỗi kết nối rút tiền.');
     } finally {
       setPayoutsLoading(false);
     }
-  };
+  }, [payoutStatusFilter, payoutsPage]);
 
   useEffect(() => {
+    let active = true;
     if (activeTab === 'transactions') {
-      fetchTransactions();
+      const run = async () => {
+        setTxsLoading(true);
+        try {
+          const response = await adminApi.getTransactions({
+            page: txsPage,
+            limit: 10,
+            search: txSearch || undefined,
+            paymentMethod: txMethodFilter || undefined,
+            status: txStatusFilter || undefined,
+          });
+          if (!active) return;
+          if (response.success) {
+            setTxs(response.transactions);
+            setTxsTotal(response.total);
+          } else {
+            toast.error('Lấy lịch sử giao dịch thất bại.');
+          }
+        } catch {
+          if (active) {
+            toast.error('Lỗi kết nối lịch sử giao dịch.');
+          }
+        } finally {
+          if (active) {
+            setTxsLoading(false);
+          }
+        }
+      };
+      void run();
     } else {
-      fetchPayouts();
+      const run = async () => {
+        setPayoutsLoading(true);
+        try {
+          const response = await adminApi.getPayouts({
+            status: payoutStatusFilter || undefined,
+            page: payoutsPage,
+            limit: 10,
+          });
+          if (!active) return;
+          if (response.success) {
+            setPayouts(response.payouts);
+            setPayoutsTotal(response.total);
+          } else {
+            toast.error('Lấy danh sách yêu cầu rút tiền thất bại.');
+          }
+        } catch {
+          if (active) {
+            toast.error('Lỗi kết nối rút tiền.');
+          }
+        } finally {
+          if (active) {
+            setPayoutsLoading(false);
+          }
+        }
+      };
+      void run();
     }
+    return () => {
+      active = false;
+    };
   }, [activeTab, txsPage, txSearch, txMethodFilter, txStatusFilter, payoutsPage, payoutStatusFilter]);
 
   const handleUpdatePayoutStatus = async (payoutId: string, status: 'completed' | 'failed') => {
@@ -240,11 +211,11 @@ const TransactionHistory: React.FC = () => {
       const response = await adminApi.updatePayoutStatus(payoutId, status);
       if (response.success) {
         toast.success(status === 'completed' ? 'Phê duyệt rút tiền thành công!' : 'Từ chối rút tiền thành công (đã hoàn lại số dư cho gia sư)!');
-        fetchPayouts();
+        void reloadPayouts();
       } else {
         toast.error(response.error || 'Lỗi xử lý yêu cầu.');
       }
-    } catch (error) {
+    } catch {
       toast.error('Lỗi hệ thống.');
     }
   };
@@ -259,7 +230,7 @@ const TransactionHistory: React.FC = () => {
       <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
         <button 
           type="button"
-          onClick={() => { setActiveTab('transactions'); setPayoutsPage(1); }}
+          onClick={() => { switchTab('transactions'); setPayoutsPage(1); }}
           style={{
             padding: '10px 20px',
             borderRadius: '10px',
@@ -276,7 +247,7 @@ const TransactionHistory: React.FC = () => {
         </button>
         <button 
           type="button"
-          onClick={() => { setActiveTab('payouts'); setTxsPage(1); }}
+          onClick={() => { switchTab('payouts'); setTxsPage(1); }}
           style={{
             padding: '10px 20px',
             borderRadius: '10px',
@@ -690,6 +661,8 @@ const TransactionHistory: React.FC = () => {
         const detailItem: WalletTransactionDetailItem = {
           transaction_id: selectedTx.transaction_id,
           type: typeMeta.modalType,
+          category: typeMeta.category,
+          direction: typeMeta.direction,
           amount: Number(selectedTx.amount),
           payment_method: selectedTx.payment_method,
           zalopay_order_id: selectedTx.zalopay_order_id,

@@ -1,12 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Copy, Check, RefreshCw, CheckCircle2, Clock, XCircle, RotateCcw } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { paymentApi } from '../../services/paymentApi';
-import { formatTransactionDescription } from '../../utils/transactionFormatters';
+import type { TransactionCategory, TransactionDirection } from '../../types/payment.types';
+import {
+  formatTransactionDescription,
+  resolveTransactionMeta,
+} from '../../utils/transactionFormatters';
 
 export interface WalletTransactionDetailItem {
   transaction_id: string;
   type: 'deposit' | 'expense' | 'earning' | 'withdrawal';
+  category?: TransactionCategory | null;
+  direction?: TransactionDirection | null;
   amount: number;
   payment_method?: string;
   zalopay_order_id?: string | null;
@@ -55,28 +61,6 @@ function getMethodLabel(method?: string): string {
   return 'Ví nội bộ NovaLearn';
 }
 
-function getTypeLabel(tx: WalletTransactionDetailItem, isExpense: boolean): string {
-  const lowerDesc = (tx.description || '').toLowerCase();
-  const method = (tx.payment_method || '').toLowerCase();
-
-  if (tx.type === 'withdrawal' || lowerDesc.includes('rút tiền')) {
-    return 'Rút tiền về ngân hàng';
-  }
-  if (tx.status === 'refunded' || lowerDesc.includes('hoàn tiền') || lowerDesc.includes('hoàn phí')) {
-    return 'Hoàn tiền vào ví';
-  }
-  if (lowerDesc.includes('nạp tiền') || (!isExpense && (method === 'zalopay' || method === 'mock'))) {
-    return 'Nạp tiền vào ví';
-  }
-  if (lowerDesc.includes('phí nhận lớp')) {
-    return 'Phí nhận lớp Offline';
-  }
-  if (isExpense) {
-    return 'Thanh toán học phí';
-  }
-  return 'Thu nhập giảng dạy';
-}
-
 export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   transaction,
   isExpense,
@@ -90,7 +74,29 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (!transaction) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [transaction, onClose]);
+
   if (!transaction) return null;
+
+  const resolvedMeta = resolveTransactionMeta({
+    category: transaction.category,
+    direction: transaction.direction,
+    type: transaction.type,
+    status: transaction.status,
+    payment_method: transaction.payment_method,
+    description: transaction.description,
+  });
+  const effectiveIsExpense =
+    transaction.category || transaction.direction ? resolvedMeta.isExpense : isExpense;
 
   const handleCopy = async (field: string, value: string) => {
     try {
@@ -111,15 +117,19 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
       if (res.success && res.data) {
         if (res.data.status === 'success') {
           toast.success(res.data.message || 'Giao dịch đã hoàn tất!');
+          if (onVerified) {
+            await onVerified();
+          }
+          onClose();
         } else if (res.data.status === 'failed') {
           toast.warning(res.data.message || 'Giao dịch đã thất bại hoặc bị hủy.');
+          if (onVerified) {
+            await onVerified();
+          }
+          onClose();
         } else {
           toast.info(res.data.message || 'Giao dịch vẫn đang chờ xử lý trên ZaloPay.');
         }
-        if (onVerified) {
-          await onVerified();
-        }
-        onClose();
       } else {
         toast.error(res.error || 'Không thể kiểm tra trạng thái giao dịch.');
       }
@@ -271,14 +281,14 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
                     ? '#94a3b8'
                     : neutralAmount
                       ? '#0f172a'
-                      : isExpense
+                      : effectiveIsExpense
                         ? '#dc2626'
                         : '#10b981',
                 textDecoration: transaction.status === 'failed' ? 'line-through' : 'none',
                 letterSpacing: '-0.5px',
               }}
             >
-              {!neutralAmount ? (isExpense ? '-' : '+') : ''}
+              {!neutralAmount ? (effectiveIsExpense ? '-' : '+') : ''}
               {formatVnd(Number(transaction.amount))}
             </div>
           </div>
@@ -387,7 +397,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
               <span style={{ color: '#64748b' }}>Loại giao dịch</span>
               <span style={{ fontWeight: 600, color: '#0f172a' }}>
-                {customTypeLabel || getTypeLabel(transaction, isExpense)}
+                {customTypeLabel || resolvedMeta.detailLabel}
               </span>
             </div>
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../services/adminApi';
@@ -75,6 +75,7 @@ const AdminDashboard: React.FC = () => {
   const [stats, setStats] = useState<AdminDashboardStatsData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const hasLoadedRef = useRef<boolean>(false);
 
   // Tutor earnings search & pagination
   const [tutorSearch, setTutorSearch] = useState<string>('');
@@ -84,7 +85,7 @@ const AdminDashboard: React.FC = () => {
   useEffect(() => {
     let active = true;
     const loadStats = async () => {
-      if (stats) {
+      if (hasLoadedRef.current) {
         setRefreshing(true);
       } else {
         setLoading(true);
@@ -97,6 +98,7 @@ const AdminDashboard: React.FC = () => {
         if (!active) return;
         if (response.success && response.data) {
           setStats(response.data);
+          hasLoadedRef.current = true;
         } else {
           toast.error(response.error || 'Lấy số liệu thống kê thất bại.');
         }
@@ -380,7 +382,7 @@ const AdminDashboard: React.FC = () => {
                   stats.pendingActions.pendingPayoutsAmount > 0
                     ? `Tổng tiền chờ chuyển: ${formatCurrency(stats.pendingActions.pendingPayoutsAmount)}`
                     : 'Hiện không có yêu cầu nào',
-                to: '/admin/payouts',
+                to: '/admin/payouts?tab=payouts',
                 accent: '#d97706',
               },
               {
@@ -428,14 +430,7 @@ const AdminDashboard: React.FC = () => {
           </div>
 
           {/* ROW 3: MONTHLY REVENUE CHART + REVENUE BREAKDOWN */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1.65fr) minmax(0, 1fr)',
-              gap: '24px',
-              marginBottom: '24px',
-            }}
-          >
+          <div className="admin-two-col-chart">
             {/* Monthly Bar Chart */}
             <div className="admin-card" style={{ marginBottom: 0 }}>
               <div
@@ -746,14 +741,7 @@ const AdminDashboard: React.FC = () => {
           </div>
 
           {/* ROW 4: PAYMENT GATEWAY STATS (ZALOPAY VS WALLET) + CLASS PERFORMANCE */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 1.2fr) minmax(0, 1fr)',
-              gap: '24px',
-              marginBottom: '24px',
-            }}
-          >
+          <div className="admin-two-col-gateway">
             {/* Payment Gateways */}
             <div className="admin-card" style={{ marginBottom: 0 }}>
               <h2 style={{ fontSize: '17px', fontWeight: 700, margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>

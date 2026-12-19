@@ -20,11 +20,66 @@ import type { DashboardStats, TeacherTab } from '../../../hooks/useTeacherDashbo
 import { resolveScheduleStatusBadge } from '../../../utils/scheduleStatusHelpers';
 import { formatGradeLevel } from '../../../utils/formatters';
 
+export interface OverviewBookingItem {
+  booking_id: string;
+  status?: string;
+  total_amount?: number | string;
+  created_at?: string;
+  start_time?: string;
+  course_title?: string;
+  student_name?: string;
+  student_email?: string;
+  student_avatar?: string;
+  course?: {
+    title?: string;
+  };
+  schedule?: {
+    start_time?: string;
+  };
+  student?: {
+    full_name?: string;
+    user?: {
+      full_name?: string;
+      email?: string;
+      avatar_url?: string;
+    };
+  };
+}
+
+export interface OverviewSessionItem {
+  session_id: string;
+  schedule_id?: string;
+  course_title?: string;
+  status?: string;
+  scheduled_start?: string;
+  scheduled_end?: string;
+  students?: string[];
+  student_name?: string;
+}
+
+export interface OverviewOfflineClassItem {
+  class_id?: string;
+  request_id?: string;
+  code?: string;
+  subject_name?: string;
+  grade_level?: string;
+  student_name?: string;
+  district?: string;
+  province?: string;
+  address_detail?: string;
+  sessions_per_week?: number;
+  fee_amount?: number | string;
+  status?: string;
+  is_active_offline_class?: boolean;
+  is_assigned_to_me?: boolean;
+  tutor_payment_status?: string;
+}
+
 interface OverviewTabProps {
   stats: DashboardStats;
-  bookings: any[];
-  classSessions: any[];
-  offlineClasses: any[];
+  bookings: OverviewBookingItem[];
+  classSessions: OverviewSessionItem[];
+  offlineClasses: OverviewOfflineClassItem[];
   walletBalance: number;
   isApprovedTutor: boolean;
   formatVND: (n: number) => string;
@@ -82,16 +137,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   handleConfirmBooking,
   handleCancelBooking,
 }) => {
-  const safeBookings = Array.isArray(bookings) ? bookings : [];
-  const safeSessions = Array.isArray(classSessions) ? classSessions : [];
-  const safeOfflineClasses = Array.isArray(offlineClasses) ? offlineClasses : [];
-
   // 1. Offline classes classification (accurate ACTIVE count + pending placement fee alert)
   const { activeOfflineClasses, pendingFeeOfflineClasses, highlightedOfflineClasses } = useMemo(() => {
-    const active = safeOfflineClasses.filter(
+    const list = Array.isArray(offlineClasses) ? offlineClasses : [];
+    const active = list.filter(
       (c) => Boolean(c.is_active_offline_class) && c.status === 'ACTIVE'
     );
-    const pendingFee = safeOfflineClasses.filter(
+    const pendingFee = list.filter(
       (c) =>
         !c.is_active_offline_class &&
         c.status === 'WAITING_PAYMENT' &&
@@ -103,12 +155,13 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       pendingFeeOfflineClasses: pendingFee,
       highlightedOfflineClasses: [...pendingFee, ...active].slice(0, 4),
     };
-  }, [safeOfflineClasses]);
+  }, [offlineClasses]);
 
   // 2. Upcoming & ongoing online teaching sessions
   const upcomingSessions = useMemo(() => {
+    const list = Array.isArray(classSessions) ? classSessions : [];
     const now = new Date();
-    return safeSessions
+    return list
       .map((s) => ({
         session: s,
         badge: resolveScheduleStatusBadge({
@@ -125,15 +178,17 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         if (a.badge.group === 'ongoing' && b.badge.group !== 'ongoing') return -1;
         if (b.badge.group === 'ongoing' && a.badge.group !== 'ongoing') return 1;
         return (
-          new Date(a.session.scheduled_start).getTime() - new Date(b.session.scheduled_start).getTime()
+          new Date(a.session.scheduled_start || 0).getTime() -
+          new Date(b.session.scheduled_start || 0).getTime()
         );
       })
       .slice(0, 3);
-  }, [safeSessions]);
+  }, [classSessions]);
 
   // 3. Recent bookings (pending approvals first, then newest confirmed/completed)
-  const recentBookings = useMemo(() => {
-    return [...safeBookings]
+  const { recentBookings, pendingBookingsCount } = useMemo(() => {
+    const list = Array.isArray(bookings) ? bookings : [];
+    const sorted = [...list]
       .sort((a, b) => {
         const aPending = a.status === 'pending' ? 0 : 1;
         const bPending = b.status === 'pending' ? 0 : 1;
@@ -143,9 +198,12 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         return bTime - aTime;
       })
       .slice(0, 5);
-  }, [safeBookings]);
+    return {
+      recentBookings: sorted,
+      pendingBookingsCount: list.filter((b) => b.status === 'pending').length,
+    };
+  }, [bookings]);
 
-  const pendingBookingsCount = safeBookings.filter((b) => b.status === 'pending').length;
   const today = new Date();
 
   const navigateIfApproved = (tab: TeacherTab) => {
@@ -251,7 +309,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             {upcomingSessions.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {upcomingSessions.map(({ session, badge }) => {
-                  const startDate = new Date(session.scheduled_start);
+                  const startDate = new Date(session.scheduled_start || '');
                   const isValid = !Number.isNaN(startDate.getTime());
                   const isTodaySession = isValid && isSameDay(startDate, today);
                   const dayNum = isValid ? String(startDate.getDate()).padStart(2, '0') : '--';

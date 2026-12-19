@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, Clock, Star, Check, PlayCircle, Radio, CreditCard } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -30,6 +30,24 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [selectedCourseForReview, setSelectedCourseForReview] = useState<EnrolledCourse | null>(null);
   const [reviewedCourseIds, setReviewedCourseIds] = useState<Set<string>>(new Set());
   const [payingZaloPayBookingId, setPayingZaloPayBookingId] = useState<string | null>(null);
+  const [zalopayEnabled, setZalopayEnabled] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    paymentApi
+      .getConfig()
+      .then((res) => {
+        if (active && res.success && res.data) {
+          setZalopayEnabled(res.data.zalopayEnabled);
+        }
+      })
+      .catch(() => {
+        // Keep default true if config check fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handlePayCourseViaZaloPay = async (bookingId: string) => {
     try {
@@ -214,7 +232,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                           >
                             Thanh toán Ví
                           </button>
-                          {course.booking_id && (
+                          {course.booking_id && zalopayEnabled && (
                             <button
                               type="button"
                               disabled={payingZaloPayBookingId === course.booking_id}

@@ -66,6 +66,7 @@ const CourseDetail: React.FC = () => {
   const [isFavoriteTutor, setIsFavoriteTutor] = useState<boolean>(false);
   const [myBooking, setMyBooking] = useState<any | null>(null);
   const [isPayingZaloPay, setIsPayingZaloPay] = useState<boolean>(false);
+  const [zalopayEnabled, setZalopayEnabled] = useState<boolean>(true);
   const [lessonSummariesById, setLessonSummariesById] = useState<Record<string, LessonSummaryDetailData>>({});
   const [loadingSummaryIds, setLoadingSummaryIds] = useState<Record<string, boolean>>({});
   const [summaryErrorById, setSummaryErrorById] = useState<Record<string, string>>({});
@@ -397,6 +398,23 @@ const CourseDetail: React.FC = () => {
       setIsCheckingEnrollment(false);
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    paymentApi
+      .getConfig()
+      .then((res) => {
+        if (active && res.success && res.data) {
+          setZalopayEnabled(res.data.zalopayEnabled);
+        }
+      })
+      .catch(() => {
+        // Keep default enabled state if config check fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchCourseDetail = async () => {
@@ -923,20 +941,22 @@ const CourseDetail: React.FC = () => {
                   >
                     {`💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
                   </button>
-                  <button
-                    type="button"
-                    className="start-now-btn detail-hero-cta-btn"
-                    disabled={isPayingZaloPay}
-                    onClick={() => void handlePayWithZaloPay()}
-                    style={{
-                      background: 'linear-gradient(135deg, #0068ff, #004ecc)',
-                      boxShadow: '0 6px 14px -3px rgba(0, 104, 255, 0.4)'
-                    }}
-                  >
-                    {isPayingZaloPay
-                      ? 'Đang chuyển sang ZaloPay...'
-                      : `Thanh toán qua ZaloPay (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
-                  </button>
+                  {zalopayEnabled && (
+                    <button
+                      type="button"
+                      className="start-now-btn detail-hero-cta-btn"
+                      disabled={isPayingZaloPay}
+                      onClick={() => void handlePayWithZaloPay()}
+                      style={{
+                        background: 'linear-gradient(135deg, #0068ff, #004ecc)',
+                        boxShadow: '0 6px 14px -3px rgba(0, 104, 255, 0.4)'
+                      }}
+                    >
+                      {isPayingZaloPay
+                        ? 'Đang chuyển sang ZaloPay...'
+                        : `Thanh toán qua ZaloPay (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <button

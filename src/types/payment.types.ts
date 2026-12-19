@@ -4,6 +4,18 @@ export type PaymentOrderStatus = 'pending' | 'success' | 'failed';
 
 export type PaymentMethodCode = 'zalopay' | 'wallet' | 'mock';
 
+export type TransactionCategory =
+  | 'wallet_deposit'
+  | 'withdrawal'
+  | 'course_payment'
+  | 'course_earning'
+  | 'offline_tuition'
+  | 'offline_fee'
+  | 'refund'
+  | 'clawback';
+
+export type TransactionDirection = 'credit' | 'debit';
+
 export interface PaymentGatewayConfig {
   zalopayEnabled: boolean;
   mockDepositEnabled: boolean;

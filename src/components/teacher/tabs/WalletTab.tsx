@@ -7,7 +7,10 @@ import {
   TransactionDetailModal,
   type WalletTransactionDetailItem,
 } from '../../wallet/TransactionDetailModal';
-import { formatTransactionDescription } from '../../../utils/transactionFormatters';
+import {
+  formatTransactionDescription,
+  resolveTransactionMeta,
+} from '../../../utils/transactionFormatters';
 import { DollarSign, RefreshCw, ChevronLeft, ChevronRight, CreditCard, Sparkles, Eye } from 'lucide-react';
 
 interface WalletTabProps {
@@ -78,67 +81,6 @@ function renderMethodBadge(method?: string): React.ReactNode {
   );
 }
 
-interface ClassifiedTeacherTx {
-  label: string;
-  isDeposit: boolean;
-  color: string;
-  bg: string;
-  border: string;
-}
-
-function classifyTeacherTransaction(tx: WalletTransactionDetailItem): ClassifiedTeacherTx {
-  const lowerDesc = (tx.description || '').toLowerCase();
-  const method = (tx.payment_method || '').toLowerCase();
-
-  if (tx.type === 'withdrawal' || lowerDesc.includes('rút tiền')) {
-    return {
-      label: 'Rút tiền',
-      isDeposit: false,
-      color: '#b45309',
-      bg: '#fffbeb',
-      border: '#fde68a',
-    };
-  }
-
-  if (tx.status === 'refunded' || lowerDesc.includes('hoàn tiền') || lowerDesc.includes('hoàn phí')) {
-    return {
-      label: 'Hoàn tiền',
-      isDeposit: true,
-      color: '#2563eb',
-      bg: '#eff6ff',
-      border: '#bfdbfe',
-    };
-  }
-
-  if (lowerDesc.includes('nạp tiền') || method === 'zalopay' || method === 'mock') {
-    return {
-      label: 'Nạp tiền',
-      isDeposit: true,
-      color: '#047857',
-      bg: '#ecfdf5',
-      border: '#a7f3d0',
-    };
-  }
-
-  if (tx.type === 'expense' || lowerDesc.includes('phí nhận lớp') || lowerDesc.includes('khấu trừ')) {
-    return {
-      label: 'Phí nhận lớp',
-      isDeposit: false,
-      color: '#dc2626',
-      bg: '#fef2f2',
-      border: '#fecaca',
-    };
-  }
-
-  return {
-    label: 'Thu nhập',
-    isDeposit: true,
-    color: '#059669',
-    bg: '#ecfdf5',
-    border: '#a7f3d0',
-  };
-}
-
 export const WalletTab: React.FC<WalletTabProps> = ({
   walletBalance,
   transactions,
@@ -161,6 +103,9 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   const depositAmount = parseDigitsToNumber(depositAmountText);
   const isCustomAmountActive =
     isCustomAmountFocused || (depositAmount > 0 && !PRESET_AMOUNTS.includes(depositAmount));
+  const isDepositMethodDisabled =
+    (depositMode === 'zalopay' && !gatewayConfig.zalopayEnabled) ||
+    (depositMode === 'mock' && !gatewayConfig.mockDepositEnabled);
 
   // Pagination states (5 items per page)
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -188,9 +133,10 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   }, []);
 
   const totalPages = Math.ceil((transactions?.length || 0) / ITEMS_PER_PAGE);
+  const safeCurrentPage = totalPages > 0 ? Math.min(currentPage, totalPages) : 1;
   const paginatedTransactions = (transactions || []).slice(
-    (currentPage - 1) * ITEMS_PER_PAGE,
-    currentPage * ITEMS_PER_PAGE
+    (safeCurrentPage - 1) * ITEMS_PER_PAGE,
+    safeCurrentPage * ITEMS_PER_PAGE
   );
 
   const handleDeposit = async (e: React.FormEvent) => {
@@ -361,7 +307,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
               </div>
               <button
                 type="submit"
-                disabled={isDepositing}
+                disabled={isDepositing || isDepositMethodDisabled}
                 style={{
                   padding: '10px 20px',
                   background: depositMode === 'zalopay' ? '#0068ff' : '#10b981',
@@ -370,7 +316,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                   borderRadius: '8px',
                   fontWeight: 700,
                   fontSize: '14px',
-                  cursor: isDepositing ? 'not-allowed' : 'pointer',
+                  cursor: isDepositing || isDepositMethodDisabled ? 'not-allowed' : 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -457,10 +403,18 @@ export const WalletTab: React.FC<WalletTabProps> = ({
             </thead>
             <tbody>
               {paginatedTransactions.map((tx) => {
-                const txMeta = classifyTeacherTransaction(tx);
-                const isDeposit = txMeta.isDeposit;
-                const isExpense = !isDeposit;
-                const isSuccessful = tx.status === 'success' || tx.status === 'refunded';
+                const txMeta = resolveTransactionMeta({
+                  category: tx.category,
+                  direction: tx.direction,
+                  type: tx.type,
+                  status: tx.status,
+                  payment_method: tx.payment_method,
+                  description: tx.description,
+                  userRole: 'tutor',
+                });
+                const isExpense = txMeta.isExpense;
+                const isDeposit = !isExpense;
+                const isRefunded = tx.status === 'refunded';
                 const isFailed = tx.status === 'failed';
                 return (
                   <tr key={tx.transaction_id}>
@@ -485,7 +439,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {txMeta.label}
+                        {txMeta.shortLabel}
                       </span>
                     </td>
                     <td
@@ -502,12 +456,26 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                     <td>{formatTransactionDescription(tx.description)}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{new Date(tx.created_at).toLocaleDateString('vi-VN')}</td>
                     <td>
-                      <span
-                        className={`badge badge-${isSuccessful ? 'confirmed' : tx.status === 'pending' ? 'pending' : 'draft'}`}
-                        style={{ whiteSpace: 'nowrap' }}
-                      >
-                        {isSuccessful ? 'Thành công' : tx.status === 'pending' ? 'Đang xử lý' : 'Thất bại'}
-                      </span>
+                      {isRefunded ? (
+                        <span
+                          className="badge"
+                          style={{
+                            whiteSpace: 'nowrap',
+                            background: '#eff6ff',
+                            color: '#2563eb',
+                            border: '1px solid #bfdbfe',
+                          }}
+                        >
+                          Đã hoàn tiền
+                        </span>
+                      ) : (
+                        <span
+                          className={`badge badge-${tx.status === 'success' ? 'confirmed' : tx.status === 'pending' ? 'pending' : 'draft'}`}
+                          style={{ whiteSpace: 'nowrap' }}
+                        >
+                          {tx.status === 'success' ? 'Thành công' : tx.status === 'pending' ? 'Đang xử lý' : 'Thất bại'}
+                        </span>
+                      )}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <button
@@ -551,8 +519,8 @@ export const WalletTab: React.FC<WalletTabProps> = ({
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '20px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+              disabled={safeCurrentPage === 1}
+              onClick={() => setCurrentPage(Math.max(safeCurrentPage - 1, 1))}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -561,9 +529,9 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                 padding: '6px 12px',
                 borderRadius: '8px',
                 border: '1px solid #cbd5e1',
-                background: currentPage === 1 ? '#f1f5f9' : '#ffffff',
-                color: currentPage === 1 ? '#94a3b8' : '#334155',
-                cursor: currentPage === 1 ? 'not-allowed' : 'pointer',
+                background: safeCurrentPage === 1 ? '#f1f5f9' : '#ffffff',
+                color: safeCurrentPage === 1 ? '#94a3b8' : '#334155',
+                cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer',
                 fontWeight: 600,
                 fontSize: '0.85rem',
                 transition: 'all 0.15s ease',
@@ -581,9 +549,9 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                   width: '32px',
                   height: '32px',
                   borderRadius: '6px',
-                  border: page === currentPage ? 'none' : '1px solid #cbd5e1',
-                  background: page === currentPage ? '#6366f1' : '#ffffff',
-                  color: page === currentPage ? '#ffffff' : '#334155',
+                  border: page === safeCurrentPage ? 'none' : '1px solid #cbd5e1',
+                  background: page === safeCurrentPage ? '#6366f1' : '#ffffff',
+                  color: page === safeCurrentPage ? '#ffffff' : '#334155',
                   fontWeight: 700,
                   fontSize: '0.85rem',
                   cursor: 'pointer',
@@ -596,8 +564,8 @@ export const WalletTab: React.FC<WalletTabProps> = ({
 
             <button
               type="button"
-              disabled={currentPage === totalPages}
-              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+              disabled={safeCurrentPage === totalPages}
+              onClick={() => setCurrentPage(Math.min(safeCurrentPage + 1, totalPages))}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -606,9 +574,9 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                 padding: '6px 12px',
                 borderRadius: '8px',
                 border: '1px solid #cbd5e1',
-                background: currentPage === totalPages ? '#f1f5f9' : '#ffffff',
-                color: currentPage === totalPages ? '#94a3b8' : '#334155',
-                cursor: currentPage === totalPages ? 'not-allowed' : 'pointer',
+                background: safeCurrentPage === totalPages ? '#f1f5f9' : '#ffffff',
+                color: safeCurrentPage === totalPages ? '#94a3b8' : '#334155',
+                cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer',
                 fontWeight: 600,
                 fontSize: '0.85rem',
                 transition: 'all 0.15s ease',

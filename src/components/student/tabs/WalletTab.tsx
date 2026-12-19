@@ -7,7 +7,10 @@ import {
   TransactionDetailModal,
   type WalletTransactionDetailItem,
 } from '../../wallet/TransactionDetailModal';
-import { formatTransactionDescription } from '../../../utils/transactionFormatters';
+import {
+  formatTransactionDescription,
+  resolveTransactionMeta,
+} from '../../../utils/transactionFormatters';
 
 interface WalletTabProps {
   balance: number;
@@ -97,6 +100,9 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   const depositAmount = parseDigitsToNumber(depositAmountText);
   const isCustomAmountActive =
     isCustomAmountFocused || (depositAmount > 0 && !PRESET_AMOUNTS.includes(depositAmount));
+  const isDepositMethodDisabled =
+    (depositMode === 'zalopay' && !gatewayConfig.zalopayEnabled) ||
+    (depositMode === 'mock' && !gatewayConfig.mockDepositEnabled);
 
   useEffect(() => {
     let active = true;
@@ -376,7 +382,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isDepositMethodDisabled}
               className="start-now-btn"
               style={{
                 padding: '12px',
@@ -432,8 +438,17 @@ export const WalletTab: React.FC<WalletTabProps> = ({
             <tbody>
               {transactions && transactions.length > 0 ? (
                 transactions.map((tx) => {
-                  const isExpense = tx.type === 'expense' && !tx.description?.toLowerCase().includes('hoàn');
-                  const isSuccessful = tx.status === 'success' || tx.status === 'refunded';
+                  const txMeta = resolveTransactionMeta({
+                    category: tx.category,
+                    direction: tx.direction,
+                    type: tx.type,
+                    status: tx.status,
+                    payment_method: tx.payment_method,
+                    description: tx.description,
+                    userRole: 'student',
+                  });
+                  const isExpense = txMeta.isExpense;
+                  const isRefunded = tx.status === 'refunded';
                   const isFailed = tx.status === 'failed';
                   return (
                     <tr key={tx.transaction_id}>
@@ -460,9 +475,22 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                         {formatPrice(tx.amount)}
                       </td>
                       <td>
-                        <span className={isSuccessful ? 'badge-pass' : tx.status === 'failed' ? 'badge-fail' : 'badge-pending'}>
-                          {isSuccessful ? 'Thành công' : tx.status === 'failed' ? 'Thất bại' : 'Chờ xử lý'}
-                        </span>
+                        {isRefunded ? (
+                          <span
+                            className="badge-pass"
+                            style={{
+                              background: '#eff6ff',
+                              color: '#2563eb',
+                              border: '1px solid #bfdbfe',
+                            }}
+                          >
+                            Đã hoàn tiền
+                          </span>
+                        ) : (
+                          <span className={tx.status === 'success' ? 'badge-pass' : tx.status === 'failed' ? 'badge-fail' : 'badge-pending'}>
+                            {tx.status === 'success' ? 'Thành công' : tx.status === 'failed' ? 'Thất bại' : 'Chờ xử lý'}
+                          </span>
+                        )}
                       </td>
                       <td style={{ textAlign: 'center' }}>
                         <button
