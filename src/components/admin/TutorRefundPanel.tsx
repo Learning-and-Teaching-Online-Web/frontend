@@ -9,6 +9,14 @@ interface Props {
   tutorId: string;
 }
 
+function extractApiError(err: unknown, fallback: string): string {
+  if (typeof err === 'object' && err !== null && 'response' in err) {
+    const apiError = (err as { response?: { data?: { error?: string } } }).response?.data?.error;
+    if (apiError) return apiError;
+  }
+  return fallback;
+}
+
 /** Ước tính tiền thu hồi từ gia sư, cùng công thức với backend (computeClawback). */
 export function estimateClawback(amount: number, totalAmount: number, tutorReceived: number): number {
   if (totalAmount <= 0 || tutorReceived <= 0 || amount <= 0) return 0;
@@ -40,8 +48,8 @@ const TutorRefundPanel: React.FC<Props> = ({ tutorId }) => {
       const res = await adminApi.getTutorAffectedBookings(tutorId);
       if (res.success) setData(res.data);
       else toast.error(res.error || 'Không tải được danh sách đơn học viên.');
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Lỗi khi tải danh sách đơn học viên.');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, 'Lỗi khi tải danh sách đơn học viên.'));
     } finally {
       setLoading(false);
     }
@@ -76,8 +84,8 @@ const TutorRefundPanel: React.FC<Props> = ({ tutorId }) => {
       } else {
         toast.error(res.error || 'Không cập nhật được trạng thái tài khoản.');
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Lỗi khi cập nhật trạng thái tài khoản.');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, 'Lỗi khi cập nhật trạng thái tài khoản.'));
     } finally {
       setStatusSaving(false);
     }
@@ -112,8 +120,8 @@ const TutorRefundPanel: React.FC<Props> = ({ tutorId }) => {
       } else {
         toast.error(res.error || 'Hoàn tiền thất bại.');
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Hoàn tiền thất bại.');
+    } catch (err: unknown) {
+      toast.error(extractApiError(err, 'Hoàn tiền thất bại.'));
       await load();
     } finally {
       setSubmitting(false);

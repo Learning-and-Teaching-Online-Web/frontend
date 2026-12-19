@@ -46,6 +46,7 @@ export type CourseSidebarMode =
   | 'owner_tutor'
   | 'viewer_tutor'
   | 'admin'
+  | 'tutor_suspended'
   | 'student_enrolled'
   | 'student_pending_payment'
   | 'enroll_cta';
@@ -102,19 +103,37 @@ export function getCourseDetailPermissions(params: {
   isAuthor: boolean;
   isFree: boolean;
   courseType?: string;
+  tutorAccountStatus?: string | null;
   myBooking?: CourseBookingRecord | null;
 }): CourseDetailPermissions {
-  const { isAuthenticated, userRole, isAuthor, isFree, courseType, myBooking } = params;
+  const {
+    isAuthenticated,
+    userRole,
+    isAuthor,
+    isFree,
+    courseType,
+    tutorAccountStatus,
+    myBooking
+  } = params;
   const isStudent = Boolean(isAuthenticated && userRole === 'student');
+
+  const isRefundedBooking = Boolean(
+    myBooking && (myBooking.status === 'refunded' || myBooking.payment_status === 'refunded')
+  );
+  const isInactiveBooking = Boolean(
+    myBooking && (isRefundedBooking || myBooking.status === 'cancelled')
+  );
 
   const isPaidBooking = Boolean(
     myBooking &&
+      !isInactiveBooking &&
       (myBooking.payment_status === 'paid' ||
         myBooking.status === 'confirmed' ||
         myBooking.status === 'completed')
   );
   const isCompletedBooking = Boolean(myBooking && myBooking.status === 'completed');
-  const isEnrolledFree = Boolean(isFree && myBooking);
+  const isEnrolledFree = Boolean(isFree && myBooking && !isInactiveBooking);
+  const isTutorSuspended = Boolean(tutorAccountStatus && tutorAccountStatus !== 'active');
 
   // Chỉ role Học viên mới thấy form Hỏi đáp và Đánh giá
   const canPostQuestion = isStudent;
@@ -123,7 +142,10 @@ export function getCourseDetailPermissions(params: {
   let reviewBlockedReason = '';
 
   if (isStudent) {
-    if (!myBooking) {
+    if (isRefundedBooking) {
+      reviewBlockedReason =
+        'Đơn đăng ký khóa học của bạn đã được hoàn tiền nên không thể gửi đánh giá.';
+    } else if (!myBooking || isInactiveBooking) {
       reviewBlockedReason =
         'Bạn chưa đăng ký mua khóa học này nên chỉ có thể xem đánh giá từ các học viên khác.';
     } else if (!isVideoCourseType(courseType) && courseType !== 'offline') {
@@ -152,7 +174,9 @@ export function getCourseDetailPermissions(params: {
     sidebarMode = 'admin';
   } else if (isStudent && (isPaidBooking || isEnrolledFree)) {
     sidebarMode = 'student_enrolled';
-  } else if (isStudent && myBooking && !isPaidBooking && !isFree) {
+  } else if (isTutorSuspended) {
+    sidebarMode = 'tutor_suspended';
+  } else if (isStudent && myBooking && !isInactiveBooking && !isPaidBooking && !isFree) {
     sidebarMode = 'student_pending_payment';
   }
 

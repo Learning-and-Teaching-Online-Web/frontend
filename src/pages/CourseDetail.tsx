@@ -160,6 +160,7 @@ const CourseDetail: React.FC = () => {
     isAuthor,
     isFree: Boolean(course?.isFree),
     courseType: course?.type,
+    tutorAccountStatus: course?.tutorAccountStatus,
     myBooking
   });
 
@@ -377,8 +378,16 @@ const CourseDetail: React.FC = () => {
       setIsCheckingEnrollment(true);
       const bookingsRes = await bookingApi.getMyBookings();
       if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
-        const booking = bookingsRes.data.find((b: any) => b.course?.course_id === courseId);
-        setMyBooking(booking || null);
+        const activeBooking = bookingsRes.data.find(
+          (b: any) =>
+            b.course?.course_id === courseId &&
+            b.status !== 'cancelled' &&
+            b.status !== 'refunded' &&
+            b.payment_status !== 'refunded'
+        );
+        const latestBooking =
+          activeBooking || bookingsRes.data.find((b: any) => b.course?.course_id === courseId);
+        setMyBooking(latestBooking || null);
       }
     } catch (err) {
       console.error('Error checking enrollment:', err);
@@ -549,8 +558,20 @@ const CourseDetail: React.FC = () => {
 
     if (!courseId || !course) return;
 
+    if (course.tutorAccountStatus && course.tutorAccountStatus !== 'active') {
+      toast.error('Tài khoản gia sư của khóa học này hiện đang tạm khóa.');
+      return;
+    }
+
+    const isRefundedOrCancelledBooking = Boolean(
+      myBooking &&
+        (myBooking.status === 'refunded' ||
+          myBooking.payment_status === 'refunded' ||
+          myBooking.status === 'cancelled')
+    );
+
     // Trường hợp 1: Đã đăng ký nhưng chưa thanh toán -> Tiến hành thanh toán bằng ví học viên
-    if (myBooking && myBooking.payment_status !== 'paid') {
+    if (myBooking && !isRefundedOrCancelledBooking && myBooking.payment_status !== 'paid') {
       try {
         toast.info('Đang thực hiện thanh toán qua ví học viên...');
         const res = await bookingApi.payBooking(myBooking.booking_id);
@@ -574,7 +595,7 @@ const CourseDetail: React.FC = () => {
     }
 
     // Trường hợp 2: Đã đăng ký và thanh toán thành công
-    if (myBooking && myBooking.payment_status === 'paid') {
+    if (myBooking && !isRefundedOrCancelledBooking && myBooking.payment_status === 'paid') {
       return;
     }
 
@@ -838,6 +859,21 @@ const CourseDetail: React.FC = () => {
                 >
                   <ShieldCheck size={16} /> Kiểm duyệt khóa học (Admin)
                 </button>
+              ) : permissions.sidebarMode === 'tutor_suspended' ? (
+                <div
+                  className="detail-hero-role-note"
+                  style={{
+                    borderColor: 'rgba(248, 113, 113, 0.45)',
+                    background: 'rgba(127, 29, 29, 0.35)'
+                  }}
+                >
+                  <ShieldCheck size={16} style={{ color: '#fca5a5', flexShrink: 0 }} />
+                  <span>
+                    {myBooking?.status === 'refunded' || myBooking?.payment_status === 'refunded'
+                      ? 'Đơn đăng ký khóa học của bạn đã được hoàn tiền. Khóa học hiện tạm ngừng nhận đăng ký.'
+                      : 'Tài khoản gia sư đang tạm khóa — khóa học hiện tạm ngừng nhận đăng ký.'}
+                  </span>
+                </div>
               ) : permissions.sidebarMode === 'student_enrolled' ? (
                 <button
                   type="button"

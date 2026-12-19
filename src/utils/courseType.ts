@@ -41,9 +41,16 @@ export function filterCoursesByTypes<T extends { type?: string | null }>(
 export function resolveLearnCourseAction(course: {
   course_id?: string;
   title: string;
+  bookingStatus?: string;
   paymentStatus?: string;
   type?: string | null;
 }): { canNavigate: true; path: string } | { canNavigate: false; message: string } {
+  if (course.bookingStatus === 'refunded' || course.paymentStatus === 'refunded') {
+    return {
+      canNavigate: false,
+      message: `Đơn đăng ký khóa "${course.title}" đã được hoàn tiền.`
+    };
+  }
   if (course.paymentStatus === 'unpaid') {
     return {
       canNavigate: false,
@@ -68,7 +75,11 @@ export function shouldDisplayEnrolledCourse(course: {
   paymentStatus?: string;
   courseStatus?: string;
 }): boolean {
-  if (course.bookingStatus === 'cancelled') {
+  if (
+    course.bookingStatus === 'cancelled' ||
+    course.bookingStatus === 'refunded' ||
+    course.paymentStatus === 'refunded'
+  ) {
     return false;
   }
 
