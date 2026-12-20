@@ -4,7 +4,7 @@ import { useActionLock } from '../../hooks/useActionLock';
 import { toast } from 'react-toastify';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { CheckCircle2, UserCheck, Eye, X, ClipboardList, Filter, Search, Edit3, RotateCcw, AlertTriangle, ChevronLeft, ChevronRight, Award } from 'lucide-react';
-import { formatGradeLevel } from '../../utils/formatters';
+import { formatGradeLevel, formatInputNumber, parseInputNumber } from '../../utils/formatters';
 import {
   canAdminReassignApplication,
   getRefundRequesterInfo,
@@ -1657,12 +1657,18 @@ const AdminClassRequests: React.FC = () => {
                     Mức lương mong muốn (VNĐ/tháng)
                   </label>
                   <input
-                    type="number"
+                    type="text"
+                    inputMode="numeric"
                     name="desired_price"
-                    value={editFormData.desired_price}
-                    onChange={handleEditFormChange}
+                    value={editFormData.desired_price ? formatInputNumber(editFormData.desired_price) : ''}
+                    onChange={(e) =>
+                      setEditFormData((prev: any) => ({
+                        ...prev,
+                        desired_price: parseInputNumber(e.target.value),
+                      }))
+                    }
                     disabled={editReadOnly}
-                    step={50000}
+                    placeholder="Ví dụ: 2.000.000"
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#0f172a', outline: 'none' }}
                   />
                 </div>

@@ -183,10 +183,30 @@ const TransactionHistory: React.FC = () => {
   // Payouts states
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [payoutsTotal, setPayoutsTotal] = useState(0);
+  const [pendingPayoutsCount, setPendingPayoutsCount] = useState(0);
   const [payoutsPage, setPayoutsPage] = useState(1);
   const [payoutStatusFilter, setPayoutStatusFilter] = useState('pending');
   const [payoutsLoading, setPayoutsLoading] = useState(true);
   const { isLocked, runWithLock } = useActionLock();
+
+  const refreshPendingPayoutsCount = useCallback(async () => {
+    try {
+      const response = await adminApi.getPayouts({
+        status: 'pending',
+        page: 1,
+        limit: 1,
+      });
+      if (response.success) {
+        setPendingPayoutsCount(response.total ?? 0);
+      }
+    } catch {
+      // Ignore badge count errors so main table UX is unaffected
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPendingPayoutsCount();
+  }, [refreshPendingPayoutsCount]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -215,6 +235,9 @@ const TransactionHistory: React.FC = () => {
       if (response.success) {
         setPayouts(response.payouts);
         setPayoutsTotal(response.total);
+        if (payoutStatusFilter === 'pending') {
+          setPendingPayoutsCount(response.total);
+        }
       } else {
         toast.error('Lấy danh sách yêu cầu rút tiền thất bại.');
       }
@@ -301,6 +324,9 @@ const TransactionHistory: React.FC = () => {
           if (response.success) {
             setPayouts(response.payouts);
             setPayoutsTotal(response.total);
+            if (payoutStatusFilter === 'pending') {
+              setPendingPayoutsCount(response.total);
+            }
           } else {
             toast.error('Lấy danh sách yêu cầu rút tiền thất bại.');
           }
@@ -346,7 +372,7 @@ const TransactionHistory: React.FC = () => {
         const response = await adminApi.updatePayoutStatus(payoutId, status, adminNote);
         if (response.success) {
           toast.success(status === 'completed' ? 'Phê duyệt rút tiền thành công!' : 'Từ chối rút tiền thành công (đã hoàn lại số dư cho gia sư)!');
-          await reloadPayouts();
+          await Promise.all([reloadPayouts(), refreshPendingPayoutsCount()]);
         } else {
           toast.error(response.error || 'Lỗi xử lý yêu cầu.');
         }
@@ -364,57 +390,47 @@ const TransactionHistory: React.FC = () => {
   return (
     <AdminLayout title="Quản lý giao dịch & Rút tiền">
       {/* Tabs */}
-      <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', flexWrap: 'wrap' }}>
-        <button 
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
+        <button
           type="button"
           onClick={() => { switchTab('transactions'); setPayoutsPage(1); }}
-          style={{
-            padding: '10px 20px',
-            borderRadius: '10px',
-            border: activeTab === 'transactions' ? '1px solid #4f46e5' : '1px solid var(--admin-border)',
-            background: activeTab === 'transactions' ? '#eef2ff' : '#ffffff',
-            color: activeTab === 'transactions' ? '#4f46e5' : 'var(--admin-text-muted)',
-            fontWeight: activeTab === 'transactions' ? '700' : '600',
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
+          className={`admin-btn ${activeTab === 'transactions' ? 'primary' : 'secondary'}`}
+          style={{ gap: '8px' }}
         >
-          Lịch sử giao dịch
+          <CreditCard size={16} />
+          <span>Lịch sử giao dịch{txsTotal > 0 ? ` (${txsTotal})` : ''}</span>
         </button>
-        <button 
+        <button
           type="button"
           onClick={() => { switchTab('commissions'); setCommissionPage(1); }}
-          style={{
-            padding: '10px 20px',
-            borderRadius: '10px',
-            border: activeTab === 'commissions' ? '1px solid #059669' : '1px solid var(--admin-border)',
-            background: activeTab === 'commissions' ? '#ecfdf5' : '#ffffff',
-            color: activeTab === 'commissions' ? '#047857' : 'var(--admin-text-muted)',
-            fontWeight: activeTab === 'commissions' ? '700' : '600',
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
+          className={`admin-btn ${activeTab === 'commissions' ? 'primary' : 'secondary'}`}
+          style={{ gap: '8px' }}
         >
-          Hoa hồng nền tảng
+          <Percent size={16} />
+          <span>Hoa hồng nền tảng</span>
         </button>
-        <button 
+        <button
           type="button"
           onClick={() => { switchTab('payouts'); setTxsPage(1); }}
-          style={{
-            padding: '10px 20px',
-            borderRadius: '10px',
-            border: activeTab === 'payouts' ? '1px solid #4f46e5' : '1px solid var(--admin-border)',
-            background: activeTab === 'payouts' ? '#eef2ff' : '#ffffff',
-            color: activeTab === 'payouts' ? '#4f46e5' : 'var(--admin-text-muted)',
-            fontWeight: activeTab === 'payouts' ? '700' : '600',
-            fontSize: '14px',
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
+          className={`admin-btn ${activeTab === 'payouts' ? 'primary' : 'secondary'}`}
+          style={{ gap: '8px' }}
         >
-          Yêu cầu rút tiền
+          <DollarSign size={16} />
+          <span>Yêu cầu rút tiền</span>
+          {pendingPayoutsCount > 0 && (
+            <span
+              style={{
+                background: activeTab === 'payouts' ? '#fff' : '#f59e0b',
+                color: activeTab === 'payouts' ? '#4f46e5' : '#fff',
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '1px 7px',
+                borderRadius: '999px',
+              }}
+            >
+              {pendingPayoutsCount} chờ duyệt
+            </span>
+          )}
         </button>
       </div>
 

@@ -174,7 +174,11 @@ const ClassDetailPage: React.FC = () => {
   };
 
   const formatCurrency = (val: number) => {
-    return new Intl.NumberFormat('vi-VN').format(val) + ' đồng/tháng';
+    return new Intl.NumberFormat('vi-VN').format(val) + ' đ/tháng';
+  };
+
+  const formatVnd = (val: number) => {
+    return new Intl.NumberFormat('vi-VN').format(Math.round(val)) + ' đ';
   };
 
   if (loading) {
@@ -190,6 +194,11 @@ const ClassDetailPage: React.FC = () => {
     );
   }
 
+  const commissionRate = Number(classDetail.commission_rate) || 35;
+  const desiredPrice = Number(classDetail.desired_price) || 0;
+  const escrowFeeAmount = (desiredPrice * commissionRate) / 100;
+  const areaLabel = [classDetail.district, classDetail.province].filter(Boolean).join(', ');
+
   return (
     <div style={{ background: '#f8fafc', minHeight: '100vh', padding: '30px 16px' }}>
       <div style={{ maxWidth: '1050px', margin: '0 auto' }}>
@@ -197,13 +206,13 @@ const ClassDetailPage: React.FC = () => {
         {/* Back Link */}
         <div style={{ marginBottom: '16px' }}>
           <Link to="/lop-hoc-moi" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#2563eb', fontWeight: '600', textDecoration: 'none' }}>
-            <ArrowLeft size={18} /> Quay lại Danh sách Lớp dạy kèm mới
+            <ArrowLeft size={18} /> Quay lại Danh sách lớp Offline
           </Link>
         </div>
 
         {/* Main Box Header */}
         <div style={{ background: '#0284c7', color: '#ffffff', padding: '14px 20px', borderRadius: '8px 8px 0 0', fontWeight: '700', fontSize: '1.1rem' }}>
-          MS: {classDetail.code} - Việc làm gia sư dạy môn {classDetail.subject_name} {formatGradeLevel(classDetail.grade_level)} {classDetail.district} {classDetail.province}
+          Mã lớp {classDetail.code} – Gia sư {classDetail.subject_name} ({formatGradeLevel(classDetail.grade_level)}){areaLabel ? ` • ${areaLabel}` : ''}
         </div>
 
         {/* Main Content Layout (Grid 2 Columns) */}
@@ -215,44 +224,62 @@ const ClassDetailPage: React.FC = () => {
               <strong>Mã lớp:</strong> <span style={{ color: '#b45309', fontWeight: '700' }}>{classDetail.code}</span>
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Lớp dạy:</strong> {formatGradeLevel(classDetail.grade_level)}
+              <strong>Khối lớp / Trình độ:</strong> {formatGradeLevel(classDetail.grade_level)}
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Môn dạy:</strong> {classDetail.subject_name}
+              <strong>Môn học:</strong> {classDetail.subject_name}
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Địa chỉ:</strong> {classDetail.address_detail} <MapPin size={16} style={{ color: '#ef4444', verticalAlign: 'middle' }} />
+              <strong>Số lượng học viên:</strong> {classDetail.num_students || 1} học viên
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Khu vực:</strong> {[classDetail.province, classDetail.district].filter(Boolean).join(' - ')}
+              <strong>Địa chỉ học:</strong> {classDetail.address_detail} <MapPin size={16} style={{ color: '#ef4444', verticalAlign: 'middle' }} />
             </p>
+            {areaLabel && (
+              <p style={{ margin: '0 0 8px 0' }}>
+                <strong>Khu vực:</strong> {[classDetail.province, classDetail.district].filter(Boolean).join(' - ')}
+              </p>
+            )}
             <p style={{ margin: '0 0 8px 0', color: '#16a34a' }}>
-              <strong>Mức lương:</strong> <span style={{ fontWeight: '800', fontSize: '1.1rem' }}>{formatCurrency(Number(classDetail.desired_price))}</span>
+              <strong>Học phí / Mức lương:</strong> <span style={{ fontWeight: '800', fontSize: '1.1rem' }}>{formatCurrency(desiredPrice)}</span>
+            </p>
+            <p style={{ margin: '0 0 8px 0', color: '#0369a1' }}>
+              <strong>Phí nhận lớp:</strong>{' '}
+              <span style={{ fontWeight: '700' }}>
+                {commissionRate}% ({formatVnd(escrowFeeAmount)})
+              </span>
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Số buổi:</strong> {classDetail.sessions_per_week} buổi /tuần
+              <strong>Số buổi:</strong> {classDetail.sessions_per_week} buổi / tuần
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Thời gian dạy:</strong> {classDetail.study_time || 'Thỏa thuận'}
+              <strong>Lịch học:</strong> {classDetail.study_time || 'Thỏa thuận'}
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
               <strong>Yêu cầu gia sư:</strong> <span style={{ fontWeight: '600', color: '#0369a1' }}>{classDetail.tutor_requirement || 'Sinh viên / Giáo viên'}</span>
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Tên học viên:</strong> {classDetail.student_name || 'Chưa cập nhật'}
+              <strong>Học viên:</strong> {classDetail.student_name || 'Chưa cập nhật'}
             </p>
             <p style={{ margin: '0 0 8px 0' }}>
-              <strong>Học lực:</strong> {classDetail.academic_level || 'Chưa cập nhật'}
+              <strong>Học lực hiện tại:</strong> {classDetail.academic_level || 'Chưa cập nhật'}
             </p>
-            <p style={{ margin: '0 0 8px 0', color: '#475569' }}>
-              <strong>Liên hệ trung tâm:</strong> 0974.502.420 - 0938.708.488
-            </p>
+            {classDetail.other_requirements && (
+              <p style={{ margin: '0 0 12px 0' }}>
+                <strong>Yêu cầu bổ sung:</strong> {classDetail.other_requirements}
+              </p>
+            )}
+
+            {/* Lưu ý cơ chế Escrow */}
+            <div style={{ marginTop: '14px', padding: '12px 14px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: '8px', fontSize: '0.86rem', color: '#0c4a6e', lineHeight: 1.6 }}>
+              <strong>Cơ chế Escrow NovaLearn:</strong> Sau khi Quản trị viên giao lớp, Học viên đóng <strong>100% học phí tháng đầu</strong> và Gia sư đóng <strong>{commissionRate}% phí nhận lớp</strong> trong vòng <strong>48 giờ</strong> để bắt đầu lớp và kích hoạt <strong>7 ngày bảo hộ</strong>.
+            </div>
           </div>
 
-          {/* Right Column: ĐĂNG KÝ NHANH FORM Box */}
+          {/* Right Column: ĐĂNG KÝ NHẬN LỚP FORM Box */}
           <div style={{ background: '#ecfeff', border: '1px solid #a5f3fc', borderRadius: '10px', padding: '20px' }}>
             <h3 style={{ fontSize: '1.15rem', fontWeight: '800', color: '#0e7490', margin: '0 0 14px 0', textAlign: 'center', textTransform: 'uppercase' }}>
-              ĐĂNG KÝ NHANH
+              ĐĂNG KÝ NHẬN LỚP
             </h3>
 
             {!isAuthenticated ? (
@@ -307,7 +334,7 @@ const ClassDetailPage: React.FC = () => {
                     textDecoration: 'none'
                   }}
                 >
-                  + Đăng bài tìm gia sư
+                  + Gửi yêu cầu tìm gia sư
                 </Link>
               </div>
             ) : myApplication ? (
@@ -317,12 +344,12 @@ const ClassDetailPage: React.FC = () => {
                   ✓ ĐÃ ĐĂNG KÝ NHẬN LỚP
                 </h4>
                 <p style={{ fontSize: '0.85rem', color: '#475569', marginBottom: '14px', lineHeight: 1.5 }}>
-                  Đơn ứng tuyển của bạn đã được gửi thành công và đang ở trạng thái <strong>CHỜ ADMIN DUYỆT</strong>.
+                  Đơn đăng ký của bạn đã được ghi nhận với trạng thái <strong>{activeBadgeDisplay?.label || 'CHỜ ADMIN DUYỆT'}</strong>.
                 </p>
 
                 <div style={{ background: '#ffffff', borderRadius: '8px', padding: '12px', textAlign: 'left', fontSize: '0.84rem', border: '1px solid #bbf7d0', marginBottom: '16px' }}>
                   <div style={{ marginBottom: '6px' }}><strong>SĐT ứng tuyển:</strong> {myApplication.applicant_phone}</div>
-                  <div style={{ marginBottom: '6px' }}><strong>Thời gian nhận lớp:</strong> {formatDateTime(myApplication.available_from)}</div>
+                  <div style={{ marginBottom: '6px' }}><strong>Có thể bắt đầu dạy:</strong> {formatDateTime(myApplication.available_from)}</div>
                   <div>
                     <strong>Trạng thái đơn:</strong>{' '}
                     <span
@@ -447,7 +474,7 @@ const ClassDetailPage: React.FC = () => {
 
                 <div style={{ marginBottom: '14px' }}>
                   <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#155e75', marginBottom: '4px' }}>
-                    Thời gian có thể nhận lớp (Ngày & Giờ) <span style={{ color: '#ef4444' }}>*</span>
+                    Ngày giờ có thể bắt đầu dạy <span style={{ color: '#ef4444' }}>*</span>
                   </label>
                   <input
                     type="datetime-local"
@@ -471,7 +498,7 @@ const ClassDetailPage: React.FC = () => {
 
                 <div style={{ marginBottom: '16px' }}>
                   <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: '600', color: '#155e75', marginBottom: '4px' }}>
-                    Ghi chú cho Admin (Tùy chọn)
+                    Ghi chú cho Quản trị viên (không bắt buộc)
                   </label>
                   <textarea
                     value={notes}
@@ -516,10 +543,10 @@ const ClassDetailPage: React.FC = () => {
                 >
                   <Send size={16} />
                   {submitting
-                    ? 'Đang gửi thông tin...'
+                    ? 'Đang gửi đăng ký...'
                     : !isApprovedTutor
                     ? 'TÀI KHOẢN CHƯA ĐƯỢC DUYỆT'
-                    : 'XÁC NHẬN ĐĂNG KÝ NHẬN LỚP'
+                    : 'GỬI ĐĂNG KÝ NHẬN LỚP'
                   }
                 </button>
               </form>
@@ -531,7 +558,7 @@ const ClassDetailPage: React.FC = () => {
         <div style={{ marginTop: '28px', background: '#ffffff', borderRadius: '10px', border: '1px solid #cbd5e1', padding: '24px', boxShadow: '0 4px 14px rgba(0,0,0,0.04)' }}>
           <h3 style={{ fontSize: '1.2rem', fontWeight: '800', color: '#1e293b', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <UserCheck className="text-primary" size={22} style={{ color: '#2563eb' }} />
-            Danh sách Gia sư đăng ký nhận lớp này
+            Danh sách Gia sư đăng ký nhận lớp này ({visiblePublicApplications.length})
           </h3>
 
           {visiblePublicApplications.length === 0 ? (
@@ -545,7 +572,7 @@ const ClassDetailPage: React.FC = () => {
                   <tr style={{ background: '#f1f5f9', color: '#475569' }}>
                     <th style={{ padding: '10px', borderBottom: '2px solid #cbd5e1' }}>STT</th>
                     <th style={{ padding: '10px', borderBottom: '2px solid #cbd5e1' }}>Gia sư ứng tuyển</th>
-                    <th style={{ padding: '10px', borderBottom: '2px solid #cbd5e1' }}>Thời gian nhận lớp</th>
+                    <th style={{ padding: '10px', borderBottom: '2px solid #cbd5e1' }}>Có thể bắt đầu dạy</th>
                     <th style={{ padding: '10px', borderBottom: '2px solid #cbd5e1' }}>Ghi chú</th>
                     <th style={{ padding: '10px', borderBottom: '2px solid #cbd5e1' }}>Trạng thái</th>
                   </tr>

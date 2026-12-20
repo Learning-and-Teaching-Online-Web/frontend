@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import axiosClient, { isDuplicateRequestError } from '../../../services/axiosClient';
 import { useActionLock } from '../../../hooks/useActionLock';
@@ -12,7 +12,7 @@ import {
   formatTransactionDescription,
   resolveTransactionMeta,
 } from '../../../utils/transactionFormatters';
-import { DollarSign, RefreshCw, ChevronLeft, ChevronRight, CreditCard, Sparkles, Eye } from 'lucide-react';
+import { DollarSign, RefreshCw, ChevronLeft, ChevronRight, CreditCard, Sparkles, Eye, Search, X } from 'lucide-react';
 
 interface WalletTabProps {
   walletBalance: number;
@@ -109,9 +109,46 @@ export const WalletTab: React.FC<WalletTabProps> = ({
     (depositMode === 'zalopay' && !gatewayConfig.zalopayEnabled) ||
     (depositMode === 'mock' && !gatewayConfig.mockDepositEnabled);
 
-  // Pagination states (5 items per page)
+  // Search, filter & pagination states (5 items per page)
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [directionFilter, setDirectionFilter] = useState<'all' | 'income' | 'expense'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'pending' | 'refunded' | 'failed'>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const ITEMS_PER_PAGE = 5;
+
+  const filteredTransactions = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return (transactions || []).filter((tx) => {
+      const txMeta = resolveTransactionMeta({
+        category: tx.category,
+        direction: tx.direction,
+        type: tx.type,
+        status: tx.status,
+        payment_method: tx.payment_method,
+        description: tx.description,
+        userRole: 'tutor',
+      });
+
+      if (directionFilter === 'income' && txMeta.isExpense) return false;
+      if (directionFilter === 'expense' && !txMeta.isExpense) return false;
+      if (statusFilter !== 'all' && tx.status !== statusFilter) return false;
+
+      if (query) {
+        const haystacks = [
+          tx.transaction_id,
+          tx.zalopay_order_id || '',
+          tx.description || '',
+          formatTransactionDescription(tx.description),
+          txMeta.shortLabel,
+        ];
+        return haystacks.some((item) => item.toLowerCase().includes(query));
+      }
+
+      return true;
+    });
+  }, [transactions, searchTerm, directionFilter, statusFilter]);
+
+  const hasActiveFilters = searchTerm.trim() !== '' || directionFilter !== 'all' || statusFilter !== 'all';
 
   useEffect(() => {
     let active = true;
@@ -134,9 +171,9 @@ export const WalletTab: React.FC<WalletTabProps> = ({
     };
   }, []);
 
-  const totalPages = Math.ceil((transactions?.length || 0) / ITEMS_PER_PAGE);
+  const totalPages = Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE);
   const safeCurrentPage = totalPages > 0 ? Math.min(currentPage, totalPages) : 1;
-  const paginatedTransactions = (transactions || []).slice(
+  const paginatedTransactions = filteredTransactions.slice(
     (safeCurrentPage - 1) * ITEMS_PER_PAGE,
     safeCurrentPage * ITEMS_PER_PAGE
   );
@@ -389,8 +426,148 @@ export const WalletTab: React.FC<WalletTabProps> = ({
       </div>
 
       <div className="section-card">
-        <div className="section-header">
-          <h2>Lịch sử biến động số dư tài khoản</h2>
+        <div
+          className="section-header"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}
+        >
+          <h2 style={{ margin: 0 }}>Lịch sử biến động số dư tài khoản</h2>
+          {hasActiveFilters && (
+            <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>
+              Tìm thấy <strong>{filteredTransactions.length}</strong> / {transactions.length} giao dịch
+            </span>
+          )}
+        </div>
+
+        {/* Search & Filter Bar */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '10px',
+            marginBottom: '16px',
+            alignItems: 'center',
+          }}
+        >
+          <div style={{ position: 'relative', flex: '1 1 240px', minWidth: '200px' }}>
+            <Search
+              size={16}
+              style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', pointerEvents: 'none' }}
+            />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Tìm mã giao dịch, mã ZaloPay, nội dung..."
+              style={{
+                width: '100%',
+                padding: '9px 34px 9px 36px',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                fontSize: '13.5px',
+                outline: 'none',
+                boxSizing: 'border-box',
+              }}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setCurrentPage(1);
+                }}
+                aria-label="Xóa từ khóa tìm kiếm"
+                style={{
+                  position: 'absolute',
+                  right: '8px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#94a3b8',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+
+          <select
+            value={directionFilter}
+            onChange={(e) => {
+              setDirectionFilter(e.target.value as 'all' | 'income' | 'expense');
+              setCurrentPage(1);
+            }}
+            style={{
+              padding: '9px 12px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              fontSize: '13.5px',
+              color: '#334155',
+              outline: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            <option value="all">Tất cả loại giao dịch</option>
+            <option value="income">Tiền vào (Thu nhập / Nạp / Hoàn)</option>
+            <option value="expense">Tiền ra (Rút tiền / Phí)</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value as 'all' | 'success' | 'pending' | 'refunded' | 'failed');
+              setCurrentPage(1);
+            }}
+            style={{
+              padding: '9px 12px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              fontSize: '13.5px',
+              color: '#334155',
+              outline: 'none',
+              cursor: 'pointer',
+            }}
+          >
+            <option value="all">Tất cả trạng thái</option>
+            <option value="success">Thành công</option>
+            <option value="pending">Đang xử lý</option>
+            <option value="refunded">Đã hoàn tiền</option>
+            <option value="failed">Thất bại</option>
+          </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setDirectionFilter('all');
+                setStatusFilter('all');
+                setCurrentPage(1);
+              }}
+              style={{
+                padding: '9px 12px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                color: '#475569',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Xóa bộ lọc
+            </button>
+          )}
         </div>
 
         <div className="table-responsive">
@@ -509,10 +686,12 @@ export const WalletTab: React.FC<WalletTabProps> = ({
                   </tr>
                 );
               })}
-              {transactions.length === 0 && (
+              {filteredTransactions.length === 0 && (
                 <tr>
                   <td colSpan={8} style={{ textAlign: 'center', padding: '30px', color: 'var(--text-light)' }}>
-                    Chưa phát sinh giao dịch nào.
+                    {hasActiveFilters
+                      ? 'Không tìm thấy giao dịch nào phù hợp với bộ lọc.'
+                      : 'Chưa phát sinh giao dịch nào.'}
                   </td>
                 </tr>
               )}
