@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import axiosClient from '../../../services/axiosClient';
-import { formatGradeLevel } from '../../../utils/formatters';
+import { formatGradeLevel, formatInputNumber, parseInputNumber } from '../../../utils/formatters';
 import {
   canStudentSubmitEscrowPayment,
   classifyStudentOfflineSubTab,
@@ -370,11 +370,11 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
 
   const handleStartEditPrice = (req: StudentClassRequest) => {
     setEditingId(req.request_id || req.class_id || null);
-    setEditPriceVal(String(req.desired_price));
+    setEditPriceVal(formatInputNumber(req.desired_price));
   };
 
   const handleSavePrice = async (requestId: string) => {
-    const num = Number(editPriceVal.replace(/[^0-9.]/g, ''));
+    const num = parseInputNumber(editPriceVal);
     if (isNaN(num) || num <= 0) {
       toast.error('Vui lòng nhập mức giá tiền hợp lệ (> 0 VNĐ)');
       return;
@@ -802,10 +802,11 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                     {editingId === reqId ? (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="numeric"
                           value={editPriceVal}
-                          onChange={(e) => setEditPriceVal(e.target.value)}
-                          placeholder="Nhập giá mới..."
+                          onChange={(e) => setEditPriceVal(formatInputNumber(e.target.value))}
+                          placeholder="Ví dụ: 2.000.000"
                           style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #2563eb', fontSize: '0.9rem', width: '140px', outline: 'none' }}
                         />
                         <button

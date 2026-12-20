@@ -31,6 +31,7 @@ import { ProfileTab } from './teacher/tabs/ProfileTab';
 import { OfflineClassesTab } from './teacher/tabs/OfflineClassesTab';
 import { LessonManagementModal } from './teacher/LessonManagementModal';
 import { DocumentManagementModal } from './teacher/DocumentManagementModal';
+import { formatInputNumber, parseInputNumber } from '../utils/formatters';
 
 const TeacherDashboard: React.FC = () => {
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -712,12 +713,12 @@ const TeacherDashboard: React.FC = () => {
                 <div className="form-group-db">
                   <label>Học phí (VND/khóa) * (0 = Miễn phí)</label>
                   <input
-                    type="number"
-                    step="50000"
-                    min={0}
+                    type="text"
+                    inputMode="numeric"
                     required
-                    value={newCoursePrice}
-                    onChange={(e) => setNewCoursePrice(Number(e.target.value))}
+                    placeholder="Ví dụ: 500.000"
+                    value={formatInputNumber(newCoursePrice)}
+                    onChange={(e) => setNewCoursePrice(parseInputNumber(e.target.value))}
                   />
                 </div>
 
@@ -882,11 +883,12 @@ const TeacherDashboard: React.FC = () => {
               <div className="form-group-db">
                 <label>Số tiền muốn rút (VND) *</label>
                 <input
-                  type="number"
-                  step="50000"
+                  type="text"
+                  inputMode="numeric"
                   required
-                  value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(Number(e.target.value))}
+                  placeholder="Ví dụ: 500.000"
+                  value={withdrawAmount ? formatInputNumber(withdrawAmount) : ''}
+                  onChange={(e) => setWithdrawAmount(parseInputNumber(e.target.value))}
                 />
               </div>
 

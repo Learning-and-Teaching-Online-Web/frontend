@@ -308,7 +308,7 @@ const RequestTutorPage: React.FC = () => {
             ĐĂNG KÝ TÌM GIA SƯ
           </h1>
           <p style={{ margin: '8px 0 0 0', opacity: 0.9, fontSize: '0.95rem' }}>
-            Trung tâm Tư vấn kết nối Học Viên và Gia sư NovaLearn - Cam kết gia sư uy tín chất lượng
+            Nền tảng kết nối Gia sư và Học viên NovaLearn – Gia sư đã kiểm duyệt, an toàn thanh toán
           </p>
         </div>
 
@@ -372,6 +372,13 @@ const RequestTutorPage: React.FC = () => {
           /* Student or Admin Form Body */
           <form onSubmit={handleSubmit} style={{ padding: '32px 28px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+              {/* Phần 1: Thông tin liên hệ & Địa điểm học */}
+              <div style={{ gridColumn: 'span 2', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px' }}>
+                <h2 style={{ fontSize: '1rem', fontWeight: 700, color: '#1e3a8a', margin: 0 }}>
+                  1. Thông tin liên hệ &amp; Địa điểm học
+                </h2>
+              </div>
+
               {/* Họ tên */}
               <div>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
@@ -394,7 +401,7 @@ const RequestTutorPage: React.FC = () => {
               {/* Điện thoại */}
               <div>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Điện thoại liên hệ <span style={{ color: '#ef4444' }}>*</span>
+                  Số điện thoại liên hệ <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <div style={{ position: 'relative' }}>
                   <input
@@ -449,10 +456,10 @@ const RequestTutorPage: React.FC = () => {
                 </select>
               </div>
 
-              {/* Địa chỉ chi tiết */}
+              {/* Địa chỉ học trực tiếp */}
               <div style={{ gridColumn: 'span 2' }}>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Địa chỉ chi tiết (Số nhà, Tên đường, Phường/Xã, Quận/Huyện) <span style={{ color: '#ef4444' }}>*</span>
+                  Địa chỉ học trực tiếp <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <div style={{ position: 'relative' }}>
                   <input
@@ -460,7 +467,7 @@ const RequestTutorPage: React.FC = () => {
                     name="address_detail"
                     value={formData.address_detail}
                     onChange={handleChange}
-                    placeholder="Ví dụ: tỉnh lộ 43 - Bình Chiểu - Q.Thủ Đức..."
+                    placeholder="Số nhà, tên đường, phường/xã, quận/huyện (VD: 123 Tỉnh lộ 43, Bình Chiểu, Thủ Đức)..."
                     required
                     style={{ width: '100%', padding: '10px 12px 10px 38px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none' }}
                   />
@@ -468,10 +475,17 @@ const RequestTutorPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Lớp học */}
+              {/* Phần 2: Nội dung học & Yêu cầu gia sư */}
+              <div style={{ gridColumn: 'span 2', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', marginTop: '8px' }}>
+                <h2 style={{ fontSize: '1rem', fontWeight: 700, color: '#1e3a8a', margin: 0 }}>
+                  2. Nội dung học &amp; Yêu cầu gia sư
+                </h2>
+              </div>
+
+              {/* Khối lớp / Trình độ */}
               <div>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Lớp học <span style={{ color: '#ef4444' }}>*</span>
+                  Khối lớp / Trình độ <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <select
                   name="grade_level"
@@ -487,10 +501,62 @@ const RequestTutorPage: React.FC = () => {
                 </select>
               </div>
 
+              {/* Số lượng học viên */}
+              <div>
+                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
+                  Số lượng học viên <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  name="num_students"
+                  value={formData.num_students}
+                  onChange={handleChange}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none' }}
+                />
+              </div>
+
+              {/* Học lực hiện tại */}
+              <div>
+                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
+                  Học lực hiện tại
+                </label>
+                <input
+                  type="text"
+                  name="academic_level"
+                  value={formData.academic_level}
+                  onChange={handleChange}
+                  placeholder="Ví dụ: Mất gốc, Trung bình, Khá, Cần luyện thi..."
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none' }}
+                />
+              </div>
+
+              {/* Yêu cầu gia sư */}
+              <div>
+                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
+                  Yêu cầu gia sư <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <select
+                  name="tutor_requirement"
+                  value={formData.tutor_requirement}
+                  onChange={handleTutorReqChange}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', background: '#fff', outline: 'none' }}
+                >
+                  <option value="Sinh viên">Sinh viên (120 phút/buổi)</option>
+                  <option value="Nữ Sinh Viên">Nữ Sinh Viên (120 phút/buổi)</option>
+                  <option value="Nam Sinh Viên">Nam Sinh Viên (120 phút/buổi)</option>
+                  <option value="Giáo viên">Giáo viên (90 phút/buổi)</option>
+                  <option value="Nữ Giáo Viên">Nữ Giáo Viên (90 phút/buổi)</option>
+                  <option value="Nam Giáo Viên">Nam Giáo Viên (90 phút/buổi)</option>
+                  <option value="Để NovaLearn tư vấn">Để NovaLearn tư vấn</option>
+                </select>
+              </div>
+
               {/* Môn học (Chỉ chọn 1 môn) */}
               <div style={{ gridColumn: 'span 2' }}>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '8px', color: '#334155', fontSize: '0.9rem' }}>
-                  Môn học <span style={{ color: '#ef4444' }}>*</span> <span style={{ fontWeight: 'normal', color: '#64748b', fontSize: '0.82rem' }}>(Chỉ chọn 1 môn học)</span>
+                  Môn học <span style={{ color: '#ef4444' }}>*</span> <span style={{ fontWeight: 'normal', color: '#64748b', fontSize: '0.82rem' }}>(Chọn 1 môn)</span>
                 </label>
 
                 {loadingSubjects ? (
@@ -566,35 +632,11 @@ const RequestTutorPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Số lượng học sinh */}
-              <div>
-                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Số lượng học sinh <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  name="num_students"
-                  value={formData.num_students}
-                  onChange={handleChange}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none' }}
-                />
-              </div>
-
-              {/* Học lực hiện tại */}
-              <div>
-                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Học lực hiện tại của học sinh
-                </label>
-                <input
-                  type="text"
-                  name="academic_level"
-                  value={formData.academic_level}
-                  onChange={handleChange}
-                  placeholder="Ví dụ: Yếu, Trung bình, Nam học giỏi..."
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none' }}
-                />
+              {/* Phần 3: Lịch học, Học phí & Ghi chú */}
+              <div style={{ gridColumn: 'span 2', borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', marginTop: '8px' }}>
+                <h2 style={{ fontSize: '1rem', fontWeight: 700, color: '#1e3a8a', margin: 0 }}>
+                  3. Lịch học, Học phí &amp; Ghi chú
+                </h2>
               </div>
 
               {/* Số buổi / tuần */}
@@ -617,10 +659,32 @@ const RequestTutorPage: React.FC = () => {
                 </select>
               </div>
 
-              {/* Thời gian học */}
+              {/* Học phí dự kiến */}
+              <div>
+                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#1e293b', fontSize: '0.9rem' }}>
+                  Học phí dự kiến (VNĐ / tháng) <span style={{ color: '#ef4444' }}>*</span>
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type="text"
+                    name="desired_price"
+                    value={formData.desired_price}
+                    onChange={(e) => {
+                      const formatted = formatInputNumber(e.target.value);
+                      setFormData((prev) => ({ ...prev, desired_price: formatted }));
+                    }}
+                    placeholder="Ví dụ: 2.000.000..."
+                    required
+                    style={{ width: '100%', padding: '10px 12px 10px 38px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none', fontWeight: '600', color: '#059669' }}
+                  />
+                  <DollarSign size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#059669' }} />
+                </div>
+              </div>
+
+              {/* Lịch học mong muốn */}
               <div style={{ gridColumn: 'span 2' }}>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '8px', color: '#334155', fontSize: '0.9rem' }}>
-                  Thời gian học mong muốn <span style={{ color: '#ef4444' }}>*</span>
+                  Lịch học mong muốn <span style={{ color: '#ef4444' }}>*</span>
                 </label>
 
                 {/* Chọn thứ trong tuần */}
@@ -714,76 +778,33 @@ const RequestTutorPage: React.FC = () => {
                 {/* Hiển thị tổng hợp thời gian */}
                 {formData.study_time && (
                   <div style={{ marginTop: '10px', padding: '8px 12px', background: '#f8fafc', borderRadius: '6px', border: '1px dashed #cbd5e1', fontSize: '0.85rem', color: '#1e293b' }}>
-                    <strong>Thời gian sẽ lưu:</strong> <span style={{ color: '#2563eb', fontWeight: '600' }}>{formData.study_time}</span>
+                    <strong>Lịch học đã chọn:</strong> <span style={{ color: '#2563eb', fontWeight: '600' }}>{formData.study_time}</span>
                   </div>
                 )}
               </div>
 
-              {/* Yêu cầu gia sư */}
-              <div>
-                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Yêu cầu gia sư <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <select
-                  name="tutor_requirement"
-                  value={formData.tutor_requirement}
-                  onChange={handleTutorReqChange}
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', background: '#fff', outline: 'none' }}
-                >
-                  <option value="Sinh viên">Sinh viên (120 phút)</option>
-                  <option value="Nữ Sinh Viên">Nữ Sinh Viên (120 phút)</option>
-                  <option value="Nam Sinh Viên">Nam Sinh Viên (120 phút)</option>
-                  <option value="Giáo viên">Giáo viên (90 phút)</option>
-                  <option value="Nữ Giáo Viên">Nữ Giáo Viên (90 phút)</option>
-                  <option value="Nam Giáo Viên">Nam Giáo Viên (90 phút)</option>
-                  <option value="Tùy trung tâm tư vấn">Tùy trung tâm tư vấn</option>
-                </select>
-              </div>
-
-              {/* Giá tiền mong muốn */}
-              <div>
-                <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#1e293b', fontSize: '0.9rem' }}>
-                  Mức lương / Giá tiền mong muốn (VNĐ / tháng) <span style={{ color: '#ef4444' }}>*</span>
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type="text"
-                    name="desired_price"
-                    value={formData.desired_price}
-                    onChange={(e) => {
-                      const formatted = formatInputNumber(e.target.value);
-                      setFormData((prev) => ({ ...prev, desired_price: formatted }));
-                    }}
-                    placeholder="Ví dụ: 2.000.000..."
-                    required
-                    style={{ width: '100%', padding: '10px 12px 10px 38px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none', fontWeight: '600', color: '#059669' }}
-                  />
-                  <DollarSign size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#059669' }} />
-                </div>
-              </div>
-
-              {/* Mã số gia sư đã chọn (nếu có) */}
+              {/* Mã gia sư chỉ định (không bắt buộc) */}
               <div style={{ gridColumn: 'span 2' }}>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Mã số gia sư đã chọn (Nếu có chọn trước gia sư trên website)
+                  Mã gia sư chỉ định <span style={{ fontWeight: 'normal', color: '#64748b', fontSize: '0.82rem' }}>(không bắt buộc)</span>
                 </label>
                 <input
                   type="text"
                   name="selected_tutor_code"
                   value={formData.selected_tutor_code}
                   onChange={handleChange}
-                  placeholder="Ví dụ: Mã số 7650, 2907..."
+                  placeholder="Nhập mã gia sư nếu bạn đã chọn trước trên NovaLearn..."
                   style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.95rem', outline: 'none' }}
                 />
                 <span style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                  * Nếu điền mã gia sư, trung tâm sẽ chủ động liên hệ làm việc riêng với gia sư đó xem có nhận lớp hay không.
+                  * Nếu bạn đã chọn trước gia sư trên NovaLearn, hãy nhập mã để hệ thống ưu tiên liên hệ với gia sư đó.
                 </span>
               </div>
 
-              {/* Yêu cầu khác */}
+              {/* Yêu cầu bổ sung */}
               <div style={{ gridColumn: 'span 2' }}>
                 <label style={{ display: 'block', fontWeight: '600', marginBottom: '6px', color: '#334155', fontSize: '0.9rem' }}>
-                  Ghi chú / Yêu cầu khác
+                  Yêu cầu bổ sung
                 </label>
                 <textarea
                   name="other_requirements"
@@ -818,7 +839,7 @@ const RequestTutorPage: React.FC = () => {
                 }}
               >
                 <Send size={18} />
-                {submitting ? 'Đang gửi thông tin...' : 'ĐĂNG KÝ TÌM GIA SƯ'}
+                {submitting ? 'Đang gửi yêu cầu...' : 'GỬI YÊU CẦU TÌM GIA SƯ'}
               </button>
             </div>
           </form>

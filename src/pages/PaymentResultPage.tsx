@@ -10,8 +10,6 @@ import {
   ArrowLeft,
   ShieldCheck,
 } from 'lucide-react';
-import Navbar from '../layouts/Navbar';
-import Footer from '../layouts/Footer';
 import { paymentApi } from '../services/paymentApi';
 import authStorage from '../utils/authStorage';
 import type { VerifyZaloPayOrderData } from '../types/payment.types';
@@ -91,9 +89,7 @@ const PaymentResultPage: React.FC = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: '#f8fafc' }}>
-      <Navbar />
-
+    <div style={{ minHeight: 'calc(100vh - 140px)', display: 'flex', flexDirection: 'column', background: '#f8fafc' }}>
       <main
         style={{
           flex: 1,
@@ -370,27 +366,32 @@ const PaymentResultPage: React.FC = () => {
               </button>
             )}
 
-            {!(phase === 'success' && result?.purpose !== 'course_booking') && (
-              <button
-                type="button"
-                onClick={() => navigate(walletDashboardPath)}
-                style={{
-                  padding: '12px 20px',
-                  borderRadius: '10px',
-                  border: '1px solid #cbd5e1',
-                  background: '#f8fafc',
-                  color: '#334155',
-                  fontWeight: 600,
-                  fontSize: '14px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <ArrowLeft size={16} /> Về trang quản lý Ví
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  phase === 'success' && result?.purpose !== 'course_booking' ? '/' : walletDashboardPath
+                )
+              }
+              style={{
+                padding: '12px 20px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                background: '#f8fafc',
+                color: '#334155',
+                fontWeight: 600,
+                fontSize: '14px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <ArrowLeft size={16} />{' '}
+              {phase === 'success' && result?.purpose !== 'course_booking'
+                ? 'Về trang chủ'
+                : 'Về trang quản lý Ví'}
+            </button>
           </div>
 
           <div
@@ -411,8 +412,6 @@ const PaymentResultPage: React.FC = () => {
           </div>
         </div>
       </main>
-
-      <Footer />
     </div>
   );
 };

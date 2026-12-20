@@ -16,6 +16,7 @@ import {
 import { toast } from 'react-toastify';
 import AdminLayout from '../../components/admin/AdminLayout';
 import adminApi from '../../services/adminApi';
+import { formatInputNumber, parseInputNumber } from '../../utils/formatters';
 import type {
   PolicyConstraintsMap,
   PolicyFaqItem,
@@ -465,12 +466,12 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
                 <div className="policy-input-group">
                   <input
                     id="policy-sample-price"
-                    type="number"
-                    min={0}
-                    step={50000}
+                    type="text"
+                    inputMode="numeric"
                     className="policy-number-input"
-                    value={samplePrice}
-                    onChange={(e) => setSamplePrice(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder="Ví dụ: 2.000.000"
+                    value={samplePrice ? formatInputNumber(samplePrice) : ''}
+                    onChange={(e) => setSamplePrice(parseInputNumber(e.target.value))}
                   />
                   <span className="policy-input-unit">VNĐ</span>
                 </div>
