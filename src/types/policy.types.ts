@@ -1,6 +1,7 @@
 export interface PolicySettingsConfig {
   platform_fee_percent: number;
   commission_rate_percent: number;
+  student_commission_percent: number;
   escrow_payment_deadline_hours: number;
   refund_window_days: number;
   student_fault_penalty_percent: number;

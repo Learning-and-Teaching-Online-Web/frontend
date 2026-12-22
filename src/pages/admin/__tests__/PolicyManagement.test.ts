@@ -129,6 +129,25 @@ describe('PolicyManagement [FE-POL-01]', () => {
     expect(preview.tutorFaultRefundToTutorAmount).toBe(280_000);
   });
 
+  it('Hoa hồng học viên mặc định 15% -> hết hạn bảo hộ hoàn 850.000đ trên 1.000.000đ; phạt lỗi học viên mặc định 20%', () => {
+    expect(DEFAULT_POLICY_SETTINGS.student_commission_percent).toBe(15);
+    expect(DEFAULT_POLICY_SETTINGS.student_fault_penalty_percent).toBe(20);
+
+    const preview = calculatePolicyPreviews(DEFAULT_POLICY_SETTINGS, 1_000_000);
+    expect(preview.studentCommissionAmount).toBe(150_000);
+    expect(preview.studentDepositReturnAmount).toBe(850_000);
+    expect(preview.studentFaultRefundAmount).toBe(800_000);
+
+    const resolved = resolvePolicyPlaceholders(
+      'Giữ [STUDENT_COMMISSION_PERCENT]%, hoàn [STUDENT_DEPOSIT_RETURN_PERCENT]%.',
+      { ...DEFAULT_POLICY_SETTINGS, student_commission_percent: 20 },
+    );
+    expect(resolved).toBe('Giữ 20%, hoàn 80%.');
+
+    const invalid = validatePolicySettings({ ...DEFAULT_POLICY_SETTINGS, student_commission_percent: 60 });
+    expect(invalid.errors.student_commission_percent).toContain('0–50');
+  });
+
   it('resolvePolicyPlaceholders thay thế đúng tất cả token và AdminSidebar có link /admin/policies', () => {
     const resolved = resolvePolicyPlaceholders(
       'Phí [PLATFORM_FEE_PERCENT]%, gia sư [TUTOR_SHARE_PERCENT]%, hoàn tiền [REFUND_WINDOW_DAYS] ngày.',

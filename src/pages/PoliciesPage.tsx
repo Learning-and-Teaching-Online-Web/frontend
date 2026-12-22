@@ -186,7 +186,7 @@ const PoliciesPage: React.FC<PoliciesPageProps> = ({
                 {`${constants.escrow_payment_deadline_hours} giờ`}
               </div>
               <div className="policies-constant-note">
-                {`Phí nhận lớp gia sư: ${constants.commission_rate_percent}%`}
+                {`Phí nhận lớp gia sư: ${constants.commission_rate_percent}% · Hoa hồng học viên: ${constants.student_commission_percent ?? 15}%`}
               </div>
             </div>
 

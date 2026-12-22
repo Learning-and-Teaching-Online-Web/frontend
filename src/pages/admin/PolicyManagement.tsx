@@ -83,6 +83,7 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
   const [rawInputs, setRawInputs] = useState<Record<string, string>>(() => ({
     platform_fee_percent: String(initialSettings.platform_fee_percent),
     commission_rate_percent: String(initialSettings.commission_rate_percent),
+    student_commission_percent: String(initialSettings.student_commission_percent),
     escrow_payment_deadline_hours: String(initialSettings.escrow_payment_deadline_hours),
     refund_window_days: String(initialSettings.refund_window_days),
     student_fault_penalty_percent: String(initialSettings.student_fault_penalty_percent),
@@ -104,6 +105,7 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
     setRawInputs({
       platform_fee_percent: String(initialSettings.platform_fee_percent),
       commission_rate_percent: String(initialSettings.commission_rate_percent),
+      student_commission_percent: String(initialSettings.student_commission_percent),
       escrow_payment_deadline_hours: String(initialSettings.escrow_payment_deadline_hours),
       refund_window_days: String(initialSettings.refund_window_days),
       student_fault_penalty_percent: String(initialSettings.student_fault_penalty_percent),
@@ -175,6 +177,7 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
     setRawInputs({
       platform_fee_percent: String(initialDefaults.platform_fee_percent),
       commission_rate_percent: String(initialDefaults.commission_rate_percent),
+      student_commission_percent: String(initialDefaults.student_commission_percent),
       escrow_payment_deadline_hours: String(initialDefaults.escrow_payment_deadline_hours),
       refund_window_days: String(initialDefaults.refund_window_days),
       student_fault_penalty_percent: String(initialDefaults.student_fault_penalty_percent),
@@ -518,6 +521,14 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
                   <div className="policy-preview-row">
                     <span>Thời hạn gửi khiếu nại</span>
                     <span className="policy-preview-val">{`${previews.refundWindowDays} ngày`}</span>
+                  </div>
+                  <div className="policy-preview-row">
+                    <span>
+                      {`Hết ${previews.refundWindowDays} ngày không khiếu nại: hoàn học viên (giữ ${previews.studentCommissionPercent}% = ${formatPolicyVnd(previews.studentCommissionAmount)})`}
+                    </span>
+                    <span className="policy-preview-val highlight">
+                      {formatPolicyVnd(previews.studentDepositReturnAmount)}
+                    </span>
                   </div>
                   <div className="policy-preview-row">
                     <span>{`Lỗi học viên: phạt ${previews.studentFaultPenaltyPercent}% / hoàn`}</span>
