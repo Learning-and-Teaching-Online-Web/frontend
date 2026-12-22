@@ -40,7 +40,7 @@ export const authApi = {
     return response.data;
   },
 
-  completeGoogleSignup: async (data: { email: string; fullName: string; role: 'student' | 'tutor'; googleId?: string }) => {
+  completeGoogleSignup: async (data: { signupToken: string; email: string; fullName: string; role: 'student' | 'tutor'; googleId?: string }) => {
     const response = await axiosClient.post('/auth/google/complete', data);
     return response.data;
   },
