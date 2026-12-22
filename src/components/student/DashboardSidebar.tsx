@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import type { StudentProfile } from '../../data/mockStudentData';
 import { authApi } from '../../services/authApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { readFileAsDataURL, useActionLock } from '../../hooks/useActionLock';
 import { toast } from 'react-toastify';
 import '../../styles/student/DashboardSidebar.css';
 
@@ -38,34 +40,36 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   handleAvatarFileChange
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { isLocked, runWithLock } = useActionLock();
 
   const handleAvatarClick = () => {
+    if (isLocked('student-sidebar-avatar')) return;
     fileInputRef.current?.click();
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files ? e.target.files[0] : null;
+    e.target.value = '';
     if (!file) return;
 
-    if (handleAvatarFileChange) {
-      handleAvatarFileChange(file);
-    }
+    void runWithLock('student-sidebar-avatar', async () => {
+      if (handleAvatarFileChange) {
+        handleAvatarFileChange(file);
+      }
 
-    // Auto update avatar via API
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64Str = reader.result as string;
       try {
+        const base64Str = await readFileAsDataURL(file);
         const res = await authApi.updateProfile({ avatarUrl: base64Str });
         if (res && res.success) {
           window.dispatchEvent(new Event('authChange'));
           toast.success('Đã cập nhật ảnh đại diện thành công!');
         }
       } catch (err) {
+        if (isDuplicateRequestError(err)) return;
         console.error('Error auto updating avatar:', err);
+        toast.error('Không thể cập nhật ảnh đại diện.');
       }
-    };
-    reader.readAsDataURL(file);
+    });
   };
 
   // Always format as "Học viên " + cleanFullName
@@ -81,6 +85,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
           type="file"
           ref={fileInputRef}
           accept="image/*"
+          disabled={isLocked('student-sidebar-avatar')}
           style={{ display: 'none' }}
           onChange={handleFileSelect}
         />
@@ -89,7 +94,11 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         <div
           className="sidebar-avatar-wrapper"
           onClick={handleAvatarClick}
-          title="Nhấp vào đây để đổi ảnh đại diện"
+          title={isLocked('student-sidebar-avatar') ? 'Đang tải ảnh đại diện...' : 'Nhấp vào đây để đổi ảnh đại diện'}
+          style={{
+            opacity: isLocked('student-sidebar-avatar') ? 0.7 : 1,
+            cursor: isLocked('student-sidebar-avatar') ? 'wait' : 'pointer',
+          }}
         >
           <div className="avatar-circle">
             <img

@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { StudentCodeBadge } from '../../components/teacher/StudentCodeBadge';
 import { adminApi } from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { Search, UserCheck, UserX, Eye, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { formatGradeLevel } from '../../utils/formatters';
@@ -306,6 +308,7 @@ const StudentManagement: React.FC = () => {
   const [status, setStatus] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedStudent, setSelectedStudent] = useState<StudentItem | null>(null);
+  const { runWithLock } = useActionLock();
 
   useEffect(() => {
     let cancelled = false;
@@ -353,20 +356,23 @@ const StudentManagement: React.FC = () => {
 
   const handleToggleStatus = async (student: StudentItem) => {
     const newStatus = student.status === 'active' ? 'suspended' : 'active';
-    try {
-      const response = await adminApi.updateUserStatus(student.user_id, newStatus);
-      if (response.success) {
-        toast.success(`Cập nhật trạng thái tài khoản ${student.full_name} thành công!`);
-        if (selectedStudent?.user_id === student.user_id) {
-          setSelectedStudent({ ...selectedStudent, status: newStatus });
+    await runWithLock(`student-status-${student.user_id}`, async () => {
+      try {
+        const response = await adminApi.updateUserStatus(student.user_id, newStatus);
+        if (response.success) {
+          toast.success(`Cập nhật trạng thái tài khoản ${student.full_name} thành công!`);
+          if (selectedStudent?.user_id === student.user_id) {
+            setSelectedStudent({ ...selectedStudent, status: newStatus });
+          }
+          setReloadTick((t) => t + 1);
+        } else {
+          toast.error(response.error || 'Lỗi cập nhật trạng thái.');
         }
-        setReloadTick((t) => t + 1);
-      } else {
-        toast.error(response.error || 'Lỗi cập nhật trạng thái.');
+      } catch (err) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error('Lỗi kết nối máy chủ.');
       }
-    } catch {
-      toast.error('Lỗi kết nối máy chủ.');
-    }
+    });
   };
 
   return (

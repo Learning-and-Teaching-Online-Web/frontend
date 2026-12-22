@@ -90,6 +90,7 @@ interface OverviewTabProps {
   onCreateCourse: () => void;
   handleConfirmBooking: (id: string) => void;
   handleCancelBooking: (id: string) => void;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 const VIETNAMESE_WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -136,6 +137,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   onCreateCourse,
   handleConfirmBooking,
   handleCancelBooking,
+  isActionLocked,
 }) => {
   // 1. Offline classes classification (accurate ACTIVE count + pending placement fee alert)
   const { activeOfflineClasses, pendingFeeOfflineClasses, highlightedOfflineClasses } = useMemo(() => {
@@ -661,13 +663,15 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                               <button
                                 type="button"
                                 className="btn-action-success"
+                                disabled={Boolean(isActionLocked?.(`booking-${b.booking_id}`))}
                                 onClick={() => handleConfirmBooking(b.booking_id)}
                               >
-                                Phê duyệt
+                                {isActionLocked?.(`booking-${b.booking_id}`) ? 'Đang xử lý...' : 'Phê duyệt'}
                               </button>
                               <button
                                 type="button"
                                 className="btn-action-danger"
+                                disabled={Boolean(isActionLocked?.(`booking-${b.booking_id}`))}
                                 onClick={() => handleCancelBooking(b.booking_id)}
                               >
                                 Hủy

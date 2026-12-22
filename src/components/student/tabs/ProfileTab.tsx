@@ -32,6 +32,8 @@ interface ProfileTabProps {
   handlers: {
     handleProfileSubmit: (e: React.FormEvent) => void;
     handleAvatarFileChange?: (file: File) => void;
+    isActionLocked?: (key?: string) => boolean;
+    isReadingAvatar?: boolean;
   };
 }
 
@@ -301,9 +303,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </div>
         </div>
 
-        <button type="submit" className="btn-save-profile">
+        <button
+          type="submit"
+          className="btn-save-profile"
+          disabled={Boolean(handlers.isReadingAvatar || handlers.isActionLocked?.('student-profile'))}
+        >
           <Save size={16} />
-          Lưu thay đổi hồ sơ
+          {handlers.isReadingAvatar
+            ? 'Đang đọc ảnh...'
+            : handlers.isActionLocked?.('student-profile')
+              ? 'Đang xử lý...'
+              : 'Lưu thay đổi hồ sơ'}
         </button>
       </form>
     </div>

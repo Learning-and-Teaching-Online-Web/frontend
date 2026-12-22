@@ -15,6 +15,8 @@ import {
   shouldShowInRoomAttendanceButton
 } from '../utils/attendanceHelpers';
 import authStorage from '../utils/authStorage';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import '../styles/ClassroomPage.css';
 
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 30000;
@@ -215,6 +217,7 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
     initialAccessData?.session_status ?? 'upcoming'
   );
   const [isUpdatingStatus, setIsUpdatingStatus] = useState<boolean>(false);
+  const { runWithLock } = useActionLock();
   const [isAttendanceOpen, setIsAttendanceOpen] = useState<boolean>(false);
   const [attendanceOverview, setAttendanceOverview] = useState<SessionAttendanceOverview | null>(
     null
@@ -361,29 +364,32 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   };
 
   const handleConfirmRollCall = async (): Promise<void> => {
-    if (!accessData || accessData.user_role !== 'tutor' || isSubmittingRollCall) return;
-    setIsSubmittingRollCall(true);
-    try {
-      const res = await classroomApi.rollCallAttendance(accessData.schedule_id);
-      if (res.success && res.data) {
-        setAttendanceOverview(res.data.overview);
-        setLastRollCallResult(res.data);
-        const absentCount =
-          res.data.absent_count ?? Math.max(0, res.data.total_enrolled - res.data.present_count);
-        toast.success(`Đã điểm danh: ${res.data.present_count} có mặt, ${absentCount} vắng!`);
-      } else {
-        effectiveToastError(res.error || 'Không thể ghi nhận điểm danh lúc này');
+    if (!accessData || accessData.user_role !== 'tutor') return;
+    await runWithLock('classroom-roll-call', async () => {
+      setIsSubmittingRollCall(true);
+      try {
+        const res = await classroomApi.rollCallAttendance(accessData.schedule_id);
+        if (res.success && res.data) {
+          setAttendanceOverview(res.data.overview);
+          setLastRollCallResult(res.data);
+          const absentCount =
+            res.data.absent_count ?? Math.max(0, res.data.total_enrolled - res.data.present_count);
+          toast.success(`Đã điểm danh: ${res.data.present_count} có mặt, ${absentCount} vắng!`);
+        } else {
+          effectiveToastError(res.error || 'Không thể ghi nhận điểm danh lúc này');
+        }
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+        effectiveToastError(
+          errCandidate?.response?.data?.error ||
+            errCandidate?.message ||
+            'Lỗi hệ thống khi điểm danh trực tiếp'
+        );
+      } finally {
+        setIsSubmittingRollCall(false);
       }
-    } catch (err: unknown) {
-      const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
-      effectiveToastError(
-        errCandidate?.response?.data?.error ||
-          errCandidate?.message ||
-          'Lỗi hệ thống khi điểm danh trực tiếp'
-      );
-    } finally {
-      setIsSubmittingRollCall(false);
-    }
+    });
   };
 
   const handleExitClassroom = async (): Promise<void> => {
@@ -392,35 +398,38 @@ export const ClassroomPage: React.FC<ClassroomPageProps> = ({
   };
 
   const handleUpdateSessionStatus = async (nextStatus: 'ongoing' | 'completed'): Promise<void> => {
-    if (!accessData || isUpdatingStatus) return;
+    if (!accessData) return;
 
-    setIsUpdatingStatus(true);
-    try {
-      const response = await classroomApi.updateSessionStatus(accessData.schedule_id, nextStatus);
-      if (response.success) {
-        setSessionStatus(nextStatus);
-        if (nextStatus === 'ongoing') {
-          toast.success('Đã bắt đầu buổi học thành công!');
-        } else if (response.data?.course_completed) {
-          toast.success(
-            'Đã kết thúc buổi học cuối cùng! Khóa học đã hoàn thành để học sinh đánh giá.'
-          );
+    await runWithLock('classroom-session-status', async () => {
+      setIsUpdatingStatus(true);
+      try {
+        const response = await classroomApi.updateSessionStatus(accessData.schedule_id, nextStatus);
+        if (response.success) {
+          setSessionStatus(nextStatus);
+          if (nextStatus === 'ongoing') {
+            toast.success('Đã bắt đầu buổi học thành công!');
+          } else if (response.data?.course_completed) {
+            toast.success(
+              'Đã kết thúc buổi học cuối cùng! Khóa học đã hoàn thành để học sinh đánh giá.'
+            );
+          } else {
+            toast.success('Đã kết thúc buổi học thành công!');
+          }
         } else {
-          toast.success('Đã kết thúc buổi học thành công!');
+          effectiveToastError(response.error || 'Không thể cập nhật trạng thái buổi học');
         }
-      } else {
-        effectiveToastError(response.error || 'Không thể cập nhật trạng thái buổi học');
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
+        const msg =
+          errCandidate?.response?.data?.error ||
+          errCandidate?.message ||
+          'Không thể cập nhật trạng thái buổi học';
+        effectiveToastError(msg);
+      } finally {
+        setIsUpdatingStatus(false);
       }
-    } catch (err: unknown) {
-      const errCandidate = err as { response?: { data?: { error?: string } }; message?: string };
-      const msg =
-        errCandidate?.response?.data?.error ||
-        errCandidate?.message ||
-        'Không thể cập nhật trạng thái buổi học';
-      effectiveToastError(msg);
-    } finally {
-      setIsUpdatingStatus(false);
-    }
+    });
   };
 
   if (loading) {

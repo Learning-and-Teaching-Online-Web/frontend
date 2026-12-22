@@ -19,6 +19,7 @@ interface CoursesTabProps {
   openLessonsModal: (course: any) => void;
   openDocumentsModal: (course: any) => void;
   handleDeleteCourse: (courseId: string, title: string) => void;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 export const CoursesTab: React.FC<CoursesTabProps> = ({
@@ -28,7 +29,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   openEditCourseModal,
   openLessonsModal,
   openDocumentsModal,
-  handleDeleteCourse
+  handleDeleteCourse,
+  isActionLocked
 }) => {
   const [filterType, setFilterType] = useState<'all' | 'online' | 'video'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -247,9 +249,11 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     <button
                       className="btn-action-danger"
                       style={{ padding: '5px 10px', fontSize: '12px' }}
+                      disabled={Boolean(isActionLocked?.(`delete-course-${course.course_id}`))}
                       onClick={() => handleDeleteCourse(course.course_id, course.title)}
                     >
-                      <Trash2 size={13} /> Xóa
+                      <Trash2 size={13} />{' '}
+                      {isActionLocked?.(`delete-course-${course.course_id}`) ? 'Đang xóa...' : 'Xóa'}
                     </button>
                   </div>
                 </div>

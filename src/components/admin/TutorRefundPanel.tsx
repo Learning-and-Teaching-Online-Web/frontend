@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
 import { Lock, Unlock, RotateCcw, AlertTriangle, X } from 'lucide-react';
 import { adminApi } from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { formatInputNumber, formatVND, parseInputNumber } from '../../utils/formatters';
 import type { AffectedBooking, TutorAffectedBookingsData } from '../../types/tutorRefund.types';
 
@@ -41,6 +43,7 @@ const TutorRefundPanel: React.FC<Props> = ({ tutorId }) => {
   const [clawback, setClawback] = useState(true);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const { runWithLock } = useActionLock();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,23 +75,26 @@ const TutorRefundPanel: React.FC<Props> = ({ tutorId }) => {
       : 'Mở khóa tài khoản gia sư này?\n\nCác buổi đã hủy và các khoản đã hoàn sẽ KHÔNG được khôi phục.';
     if (!window.confirm(question)) return;
 
-    setStatusSaving(true);
-    try {
-      const res = await adminApi.updateUserStatus(tutor.user_id, next);
-      if (res.success) {
-        const cancelled = res.data?.suspension?.cancelledSessions;
-        toast.success(next === 'suspended'
-          ? `Đã khóa tài khoản${typeof cancelled === 'number' ? `, hủy ${cancelled} buổi sắp tới` : ''}.`
-          : 'Đã mở khóa tài khoản.');
-        await load();
-      } else {
-        toast.error(res.error || 'Không cập nhật được trạng thái tài khoản.');
+    await runWithLock(`tutor-status-${tutor.user_id}`, async () => {
+      setStatusSaving(true);
+      try {
+        const res = await adminApi.updateUserStatus(tutor.user_id, next);
+        if (res.success) {
+          const cancelled = res.data?.suspension?.cancelledSessions;
+          toast.success(next === 'suspended'
+            ? `Đã khóa tài khoản${typeof cancelled === 'number' ? `, hủy ${cancelled} buổi sắp tới` : ''}.`
+            : 'Đã mở khóa tài khoản.');
+          await load();
+        } else {
+          toast.error(res.error || 'Không cập nhật được trạng thái tài khoản.');
+        }
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(extractApiError(err, 'Lỗi khi cập nhật trạng thái tài khoản.'));
+      } finally {
+        setStatusSaving(false);
       }
-    } catch (err: unknown) {
-      toast.error(extractApiError(err, 'Lỗi khi cập nhật trạng thái tài khoản.'));
-    } finally {
-      setStatusSaving(false);
-    }
+    });
   };
 
   const openRefund = (booking: AffectedBooking) => {
@@ -110,22 +116,25 @@ const TutorRefundPanel: React.FC<Props> = ({ tutorId }) => {
 
   const submitRefund = async () => {
     if (!target || amountError) return;
-    setSubmitting(true);
-    try {
-      const res = await adminApi.refundBooking(target.booking_id, { amount, clawbackFromTutor: clawback, note: note.trim() || undefined });
-      if (res.success && res.data) {
-        toast.success(`Đã hoàn ${formatVND(res.data.refund_amount)} vào ví học viên${res.data.clawback_amount ? `, thu hồi ${formatVND(res.data.clawback_amount)} từ ví gia sư` : ''}.`);
-        setTarget(null);
+    await runWithLock(`refund-booking-${target.booking_id}`, async () => {
+      setSubmitting(true);
+      try {
+        const res = await adminApi.refundBooking(target.booking_id, { amount, clawbackFromTutor: clawback, note: note.trim() || undefined });
+        if (res.success && res.data) {
+          toast.success(`Đã hoàn ${formatVND(res.data.refund_amount)} vào ví học viên${res.data.clawback_amount ? `, thu hồi ${formatVND(res.data.clawback_amount)} từ ví gia sư` : ''}.`);
+          setTarget(null);
+          await load();
+        } else {
+          toast.error(res.error || 'Hoàn tiền thất bại.');
+        }
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(extractApiError(err, 'Hoàn tiền thất bại.'));
         await load();
-      } else {
-        toast.error(res.error || 'Hoàn tiền thất bại.');
+      } finally {
+        setSubmitting(false);
       }
-    } catch (err: unknown) {
-      toast.error(extractApiError(err, 'Hoàn tiền thất bại.'));
-      await load();
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
   return (

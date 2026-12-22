@@ -7,6 +7,7 @@ interface BookingsTabProps {
   formatDateString: (s: string) => string;
   handleConfirmBooking: (id: string) => void;
   handleCancelBooking: (id: string) => void;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 export const BookingsTab: React.FC<BookingsTabProps> = ({
@@ -14,7 +15,8 @@ export const BookingsTab: React.FC<BookingsTabProps> = ({
   formatVND,
   formatDateString,
   handleConfirmBooking,
-  handleCancelBooking
+  handleCancelBooking,
+  isActionLocked
 }) => {
   return (
     <div className="section-card">
@@ -76,12 +78,14 @@ export const BookingsTab: React.FC<BookingsTabProps> = ({
                       <div className="actions-group">
                         <button
                           className="btn-action-success"
+                          disabled={Boolean(isActionLocked?.(`booking-${b.booking_id}`))}
                           onClick={() => handleConfirmBooking(b.booking_id)}
                         >
-                          Duyệt học
+                          {isActionLocked?.(`booking-${b.booking_id}`) ? 'Đang xử lý...' : 'Duyệt học'}
                         </button>
                         <button
                           className="btn-action-danger"
+                          disabled={Boolean(isActionLocked?.(`booking-${b.booking_id}`))}
                           onClick={() => handleCancelBooking(b.booking_id)}
                         >
                           Từ chối
@@ -91,9 +95,10 @@ export const BookingsTab: React.FC<BookingsTabProps> = ({
                     {b.status === 'confirmed' && (
                       <button
                         className="btn-action-danger"
+                        disabled={Boolean(isActionLocked?.(`booking-${b.booking_id}`))}
                         onClick={() => handleCancelBooking(b.booking_id)}
                       >
-                        Hủy khóa học
+                        {isActionLocked?.(`booking-${b.booking_id}`) ? 'Đang xử lý...' : 'Hủy khóa học'}
                       </button>
                     )}
                     {b.status !== 'pending' && b.status !== 'confirmed' && (

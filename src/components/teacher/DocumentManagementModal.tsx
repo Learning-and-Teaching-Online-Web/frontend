@@ -23,6 +23,7 @@ interface DocumentManagementModalProps {
   onCancelEdit?: () => void;
   handleAddDocumentSubmit: (e: React.FormEvent) => Promise<void>;
   handleDeleteDocument: (id: string, title: string) => Promise<void>;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = ({
@@ -46,8 +47,21 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
   onEditDocument,
   onCancelEdit,
   handleAddDocumentSubmit,
-  handleDeleteDocument
+  handleDeleteDocument,
+  isActionLocked
 }) => {
+  const [uploadMethod, setUploadMethod] = React.useState<'url' | 'file'>('file');
+  const [isReadingFile, setIsReadingFile] = React.useState(false);
+
+  // Switch upload method automatically if editing and has URL but no file
+  React.useEffect(() => {
+    if (editingDocument && editingDocument.file_url && !editingDocument.file_url.includes('supabase')) {
+      setUploadMethod('url');
+    } else {
+      setUploadMethod('file');
+    }
+  }, [editingDocument]);
+
   if (!isOpen || !selectedCourse) return null;
 
   const getFileIcon = (type: string) => {
@@ -60,17 +74,6 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
       default: return <FileText size={18} color="#64748b" />;
     }
   };
-
-  const [uploadMethod, setUploadMethod] = React.useState<'url' | 'file'>('file');
-
-  // Switch upload method automatically if editing and has URL but no file
-  React.useEffect(() => {
-    if (editingDocument && editingDocument.file_url && !editingDocument.file_url.includes('supabase')) {
-      setUploadMethod('url');
-    } else {
-      setUploadMethod('file');
-    }
-  }, [editingDocument]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -95,6 +98,7 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
       }
     }
 
+    setIsReadingFile(true);
     const reader = new FileReader();
     reader.onload = (event) => {
       const base64String = event.target?.result as string;
@@ -104,6 +108,10 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
       if (setNewDocUrl) {
         setNewDocUrl(''); // clear url if file is selected
       }
+      setIsReadingFile(false);
+    };
+    reader.onerror = () => {
+      setIsReadingFile(false);
     };
     reader.readAsDataURL(file);
   };
@@ -231,12 +239,23 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
               </div>
 
               <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
-                <button type="submit" className="btn-primary-db" style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px', background: editingDocument ? '#22c55e' : '#10b981' }}>
+                <button
+                  type="submit"
+                  className="btn-primary-db"
+                  disabled={isReadingFile || Boolean(isActionLocked?.('doc-submit'))}
+                  style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px', background: editingDocument ? '#22c55e' : '#10b981' }}
+                >
                   {editingDocument ? <Check size={16} /> : <Plus size={16} />}
-                  {editingDocument ? 'Lưu thay đổi' : 'Thêm tài liệu'}
+                  {isReadingFile
+                    ? 'Đang đọc tệp...'
+                    : isActionLocked?.('doc-submit')
+                      ? 'Đang xử lý...'
+                      : editingDocument
+                        ? 'Lưu thay đổi'
+                        : 'Thêm tài liệu'}
                 </button>
                 {editingDocument && (
-                  <button type="button" className="btn-secondary-db" onClick={onCancelEdit} style={{ flex: 1 }}>
+                  <button type="button" disabled={Boolean(isActionLocked?.('doc-submit'))} className="btn-secondary-db" onClick={onCancelEdit} style={{ flex: 1 }}>
                     Hủy sửa
                   </button>
                 )}
@@ -312,6 +331,7 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
                         className="btn-action-danger"
                         style={{ padding: '6px', minWidth: 'auto' }}
                         title="Xóa tài liệu"
+                        disabled={Boolean(isActionLocked?.(`delete-doc-${doc.doc_id}`))}
                         onClick={() => handleDeleteDocument(doc.doc_id, doc.title)}
                       >
                         <Trash2 size={16} />

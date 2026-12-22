@@ -8,11 +8,13 @@ import '../../../styles/student/FavoritesTab.css';
 interface FavoritesTabProps {
   favoriteTutors: FavoriteTutor[];
   handleRemoveFavorite: (tutorId: string) => void;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 export const FavoritesTab: React.FC<FavoritesTabProps> = ({
   favoriteTutors,
-  handleRemoveFavorite
+  handleRemoveFavorite,
+  isActionLocked
 }) => {
   return (
     <div>
@@ -26,7 +28,9 @@ export const FavoritesTab: React.FC<FavoritesTabProps> = ({
           {favoriteTutors.map(tutor => (
             <div key={tutor.tutor_id} className="tutor-card">
               <button 
+                type="button"
                 className="btn-favorite-remove"
+                disabled={Boolean(isActionLocked?.(`remove-favorite-${tutor.tutor_id}`))}
                 onClick={() => handleRemoveFavorite(tutor.tutor_id)}
                 title="Xóa khỏi danh sách yêu thích"
               >

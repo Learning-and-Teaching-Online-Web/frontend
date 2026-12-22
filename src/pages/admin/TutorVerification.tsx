@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import TutorRefundPanel from '../../components/admin/TutorRefundPanel';
 import { adminApi } from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { Eye, Check, X, FileText, Clock } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { formatMoneyString } from '../../utils/formatters';
@@ -62,6 +64,7 @@ const TutorVerification: React.FC = () => {
   const [rejectReason, setRejectReason] = useState('');
   const [certNotes, setCertNotes] = useState<Record<string, string>>({});
   const [previewCert, setPreviewCert] = useState<Certificate | null>(null);
+  const { isLocked, runWithLock } = useActionLock();
 
   // File type helpers
   const isImageFile = (url: string) => {
@@ -171,32 +174,33 @@ const TutorVerification: React.FC = () => {
       toast.error('Vui lòng nhập lý do từ chối hồ sơ.');
       return;
     }
-    try {
-      const response = await adminApi.updateTutorVerification(tutorId, status, adminNote?.trim());
-      if (response.success) {
-        toast.success(`Đã cập nhật trạng thái gia sư thành: ${status === 'approved' ? 'Đã duyệt' : 'Từ chối'}`);
-        if (status === 'approved') {
-          setRejectReason('');
+    await runWithLock(`verify-tutor-${tutorId}`, async () => {
+      try {
+        const response = await adminApi.updateTutorVerification(tutorId, status, adminNote?.trim());
+        if (response.success) {
+          toast.success(`Đã cập nhật trạng thái gia sư thành: ${status === 'approved' ? 'Đã duyệt' : 'Từ chối'}`);
+          if (status === 'approved') {
+            setRejectReason('');
+          }
+          fetchTutors();
+          fetchPendingCount();
+          if (selectedTutor?.tutor_id === tutorId) {
+            const updatedTutor = { 
+              ...selectedTutor, 
+              verified_status: status, 
+              admin_note: status === 'rejected' ? (adminNote?.trim() || null) : null 
+            };
+            setSelectedTutor(updatedTutor);
+            await handleSelectTutor(updatedTutor);
+          }
+        } else {
+          toast.error(response.error || 'Lỗi cập nhật hồ sơ.');
         }
-        // Refresh
-        fetchTutors();
-        fetchPendingCount();
-        if (selectedTutor?.tutor_id === tutorId) {
-          const updatedTutor = { 
-            ...selectedTutor, 
-            verified_status: status, 
-            admin_note: status === 'rejected' ? adminNote : null 
-          };
-          setSelectedTutor(updatedTutor);
-          // Re-fetch certificates to reflect auto-approved/rejected statuses
-          handleSelectTutor(updatedTutor);
-        }
-      } else {
-        toast.error(response.error || 'Lỗi cập nhật hồ sơ.');
+      } catch (error) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error('Lỗi hệ thống.');
       }
-    } catch (error) {
-      toast.error('Lỗi hệ thống.');
-    }
+    });
   };
 
   const handleVerifyCertificate = async (certId: string, status: 'approved' | 'rejected', adminNote?: string) => {
@@ -204,20 +208,22 @@ const TutorVerification: React.FC = () => {
       toast.error('Vui lòng nhập lý do từ chối chứng chỉ.');
       return;
     }
-    try {
-      const response = await adminApi.updateCertificateStatus(certId, status, adminNote?.trim() || undefined);
-      if (response.success) {
-        toast.success(`Duyệt chứng chỉ thành công!`);
-        // Refresh certs list
-        if (selectedTutor) {
-          handleSelectTutor(selectedTutor);
+    await runWithLock(`verify-cert-${certId}`, async () => {
+      try {
+        const response = await adminApi.updateCertificateStatus(certId, status, adminNote?.trim() || undefined);
+        if (response.success) {
+          toast.success(`Duyệt chứng chỉ thành công!`);
+          if (selectedTutor) {
+            await handleSelectTutor(selectedTutor);
+          }
+        } else {
+          toast.error(response.error || 'Lỗi duyệt chứng chỉ.');
         }
-      } else {
-        toast.error(response.error || 'Lỗi duyệt chứng chỉ.');
+      } catch (error) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error('Lỗi hệ thống.');
       }
-    } catch (error) {
-      toast.error('Lỗi hệ thống.');
-    }
+    });
   };
 
   const totalPages = Math.ceil(total / 10);
@@ -507,20 +513,24 @@ const TutorVerification: React.FC = () => {
 
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button
+                  type="button"
+                  disabled={isLocked(`verify-tutor-${selectedTutor.tutor_id}`)}
                   onClick={() => handleVerifyTutor(selectedTutor.tutor_id, 'approved')}
                   className={`admin-btn ${selectedTutor.verified_status === 'approved' ? 'success' : 'secondary'} sm`}
                   style={{ flexGrow: 1, opacity: selectedTutor.verified_status === 'approved' ? 1 : 0.8 }}
                 >
                   <Check size={16} />
-                  <span>Duyệt hồ sơ (Đồng bộ bằng cấp)</span>
+                  <span>{isLocked(`verify-tutor-${selectedTutor.tutor_id}`) ? 'Đang xử lý...' : 'Duyệt hồ sơ (Đồng bộ bằng cấp)'}</span>
                 </button>
                 <button
+                  type="button"
+                  disabled={isLocked(`verify-tutor-${selectedTutor.tutor_id}`)}
                   onClick={() => handleVerifyTutor(selectedTutor.tutor_id, 'rejected', rejectReason)}
                   className={`admin-btn ${selectedTutor.verified_status === 'rejected' ? 'danger' : 'secondary'} sm`}
                   style={{ flexGrow: 1, opacity: selectedTutor.verified_status === 'rejected' ? 1 : 0.8 }}
                 >
                   <X size={16} />
-                  <span>Từ chối hồ sơ</span>
+                  <span>{isLocked(`verify-tutor-${selectedTutor.tutor_id}`) ? 'Đang xử lý...' : 'Từ chối hồ sơ'}</span>
                 </button>
               </div>
             </div>
@@ -598,8 +608,8 @@ const TutorVerification: React.FC = () => {
                         onChange={(e) => setCertNotes(prev => ({ ...prev, [cert.cert_id]: e.target.value }))}
                       />
                       <div style={{ display: 'flex', gap: '8px' }}>
-                        <button onClick={() => handleVerifyCertificate(cert.cert_id, 'approved', certNotes[cert.cert_id])} className={`admin-btn ${cert.status === 'approved' ? 'success' : 'secondary'} sm`} style={{ flexGrow: 1, padding: '4px' }}>Duyệt</button>
-                        <button onClick={() => handleVerifyCertificate(cert.cert_id, 'rejected', certNotes[cert.cert_id])} className={`admin-btn ${cert.status === 'rejected' ? 'danger' : 'secondary'} sm`} style={{ flexGrow: 1, padding: '4px' }}>Bỏ</button>
+                        <button type="button" disabled={isLocked(`verify-cert-${cert.cert_id}`)} onClick={() => handleVerifyCertificate(cert.cert_id, 'approved', certNotes[cert.cert_id])} className={`admin-btn ${cert.status === 'approved' ? 'success' : 'secondary'} sm`} style={{ flexGrow: 1, padding: '4px' }}>{isLocked(`verify-cert-${cert.cert_id}`) ? 'Đang xử lý...' : 'Duyệt'}</button>
+                        <button type="button" disabled={isLocked(`verify-cert-${cert.cert_id}`)} onClick={() => handleVerifyCertificate(cert.cert_id, 'rejected', certNotes[cert.cert_id])} className={`admin-btn ${cert.status === 'rejected' ? 'danger' : 'secondary'} sm`} style={{ flexGrow: 1, padding: '4px' }}>Bỏ</button>
                       </div>
                     </div>
                   </div>
@@ -698,12 +708,16 @@ const TutorVerification: React.FC = () => {
               </button>
               <div style={{ display: 'flex', gap: '12px' }}>
                 <button 
+                  type="button"
+                  disabled={isLocked(`verify-cert-${previewCert.cert_id}`)}
                   onClick={() => { handleVerifyCertificate(previewCert.cert_id, 'approved', certNotes[previewCert.cert_id]); setPreviewCert(null); }} 
                   className="admin-btn success sm"
                 >
                   <Check size={14} /> Duyệt chứng chỉ
                 </button>
                 <button 
+                  type="button"
+                  disabled={isLocked(`verify-cert-${previewCert.cert_id}`)}
                   onClick={() => {
                     const note = certNotes[previewCert.cert_id];
                     if (!note?.trim()) {

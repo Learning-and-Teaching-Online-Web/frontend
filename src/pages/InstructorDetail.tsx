@@ -6,6 +6,8 @@ import {
 import { toast } from 'react-toastify';
 import { tutorApi } from '../services/tutorApi';
 import { favoriteApi } from '../services/favoriteApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import authStorage from '../utils/authStorage';
 import { formatMoneyString } from '../utils/formatters';
 import '../styles/InstructorDetail.css';
@@ -19,6 +21,7 @@ const InstructorDetail: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isFavorite, setIsFavorite] = useState(false);
   const [copied, setCopied] = useState(false);
+  const { isLocked, runWithLock } = useActionLock();
 
   const isAuthenticated = authStorage.isAuthenticated();
   const userRole = authStorage.getUserRole();
@@ -86,23 +89,26 @@ const InstructorDetail: React.FC = () => {
     }
     if (!tutor) return;
 
-    try {
-      const res = await favoriteApi.toggleFavorite(tutor.tutor_id);
-      if (res && res.success) {
-        if (isFavorite) {
-          setIsFavorite(false);
-          toast.info(`Đã xóa gia sư khỏi danh sách yêu thích.`);
+    await runWithLock('toggle-favorite', async () => {
+      try {
+        const res = await favoriteApi.toggleFavorite(tutor.tutor_id);
+        if (res && res.success) {
+          if (isFavorite) {
+            setIsFavorite(false);
+            toast.info(`Đã xóa gia sư khỏi danh sách yêu thích.`);
+          } else {
+            setIsFavorite(true);
+            toast.success(`Đã thêm gia sư vào danh sách yêu thích! ❤️`);
+          }
         } else {
-          setIsFavorite(true);
-          toast.success(`Đã thêm gia sư vào danh sách yêu thích! ❤️`);
+          toast.error(res?.error || 'Không thể thực hiện thao tác.');
         }
-      } else {
-        toast.error(res?.error || 'Không thể thực hiện thao tác.');
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error toggling favorite:', err);
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu gia sư yêu thích.');
       }
-    } catch (err: any) {
-      console.error('Error toggling favorite:', err);
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu gia sư yêu thích.');
-    }
+    });
   };
 
   const handleCopyCode = (codeToCopy: string) => {
@@ -196,7 +202,9 @@ const InstructorDetail: React.FC = () => {
           <div className="tutor-top-action-bar">
             {!isTutorOrAdmin && (
               <button
+                type="button"
                 className="btn-tutor-favorite"
+                disabled={isLocked('toggle-favorite')}
                 onClick={handleToggleFavorite}
                 title={isFavorite ? "Bỏ yêu thích gia sư" : "Yêu thích gia sư"}
                 style={{
@@ -210,7 +218,8 @@ const InstructorDetail: React.FC = () => {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
-                  cursor: 'pointer',
+                  cursor: isLocked('toggle-favorite') ? 'not-allowed' : 'pointer',
+                  opacity: isLocked('toggle-favorite') ? 0.65 : 1,
                   transition: 'all 0.2s ease'
                 }}
               >

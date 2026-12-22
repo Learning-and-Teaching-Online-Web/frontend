@@ -18,6 +18,7 @@ interface ArticlesTabProps {
   articleContent: string; setArticleContent: (v: string) => void;
   articleTags: string; setArticleTags: (v: string) => void;
   handleArticleSubmit: (e: React.FormEvent) => void;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 const CATEGORY_OPTIONS = [
@@ -51,7 +52,8 @@ export const ArticlesTab: React.FC<ArticlesTabProps> = ({
   articleExcerpt, setArticleExcerpt,
   articleContent, setArticleContent,
   articleTags, setArticleTags,
-  handleArticleSubmit
+  handleArticleSubmit,
+  isActionLocked
 }) => {
   const [categories, setCategories] = useState<string[]>(CATEGORY_OPTIONS);
 
@@ -114,9 +116,11 @@ export const ArticlesTab: React.FC<ArticlesTabProps> = ({
                     <button
                       className="btn-action-danger"
                       style={{ padding: '6px 12px', fontSize: '12px' }}
+                      disabled={Boolean(isActionLocked?.(`delete-article-${art.id}`))}
                       onClick={() => handleDeleteArticle(art.id, art.title)}
                     >
-                      <Trash2 size={13} /> Xóa
+                      <Trash2 size={13} />{' '}
+                      {isActionLocked?.(`delete-article-${art.id}`) ? 'Đang xóa...' : 'Xóa'}
                     </button>
                   </div>
                 </td>
@@ -250,11 +254,11 @@ export const ArticlesTab: React.FC<ArticlesTabProps> = ({
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '12px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
-                <button type="button" onClick={() => setIsArticleModalOpen(false)} className="btn-secondary-db">
+                <button type="button" disabled={Boolean(isActionLocked?.('article-submit'))} onClick={() => setIsArticleModalOpen(false)} className="btn-secondary-db">
                   Hủy
                 </button>
-                <button type="submit" className="btn-primary-db">
-                  {editingArticle ? 'Lưu thay đổi' : 'Đăng bài viết'}
+                <button type="submit" disabled={Boolean(isActionLocked?.('article-submit'))} className="btn-primary-db">
+                  {isActionLocked?.('article-submit') ? 'Đang xử lý...' : editingArticle ? 'Lưu thay đổi' : 'Đăng bài viết'}
                 </button>
               </div>
             </form>

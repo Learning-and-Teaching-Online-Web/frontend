@@ -53,11 +53,19 @@ export function formatVideoTimestamp(seconds: number): string {
   return `${formatted} (giây thứ ${safeSeconds})`;
 }
 
+export interface JumpToVideoSourceParams {
+  courseId: string;
+  lessonId: string;
+  timestampSeconds?: number;
+  result: QuizResultData;
+}
+
 export interface QuizResultModalProps {
   isOpen: boolean;
   onClose: () => void;
   result: QuizResultData | null;
   isLoading?: boolean;
+  onJumpToVideo?: (params: JumpToVideoSourceParams) => void;
 }
 
 function resolveOptionContent(
@@ -75,7 +83,8 @@ export const QuizResultModal: React.FC<QuizResultModalProps> = ({
   isOpen,
   onClose,
   result,
-  isLoading = false
+  isLoading = false,
+  onJumpToVideo
 }) => {
   if (!isOpen) return null;
 
@@ -387,6 +396,20 @@ export const QuizResultModal: React.FC<QuizResultModalProps> = ({
                                     ? `&t=${question.source_timestamp_seconds}`
                                     : ''
                                 }`}
+                                onClick={(e) => {
+                                  if (onJumpToVideo && result.course_id && question.source_lesson_id) {
+                                    e.preventDefault();
+                                    onJumpToVideo({
+                                      courseId: result.course_id,
+                                      lessonId: question.source_lesson_id,
+                                      timestampSeconds:
+                                        typeof question.source_timestamp_seconds === 'number'
+                                          ? question.source_timestamp_seconds
+                                          : undefined,
+                                      result
+                                    });
+                                  }
+                                }}
                                 style={{
                                   display: 'inline-flex',
                                   alignItems: 'center',

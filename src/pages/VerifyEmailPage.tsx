@@ -3,6 +3,8 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import authApi from '../services/authApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import '../styles/AuthPage.css';
 
 const VerifyEmailPage: React.FC = () => {
@@ -16,6 +18,7 @@ const VerifyEmailPage: React.FC = () => {
   // Resend state
   const [resendEmail, setResendEmail] = useState('');
   const [isResending, setIsResending] = useState(false);
+  const { runWithLock } = useActionLock();
 
   useEffect(() => {
     if (!token) {
@@ -50,15 +53,18 @@ const VerifyEmailPage: React.FC = () => {
       return;
     }
 
-    setIsResending(true);
-    try {
-      const res = await authApi.resendVerification(resendEmail.trim());
-      toast.success(res.message || 'Đã gửi lại email kích hoạt. Vui lòng kiểm tra hộp thư.');
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Gửi lại email thất bại. Vui lòng thử lại.');
-    } finally {
-      setIsResending(false);
-    }
+    await runWithLock('resend-verification', async () => {
+      setIsResending(true);
+      try {
+        const res = await authApi.resendVerification(resendEmail.trim());
+        toast.success(res.message || 'Đã gửi lại email kích hoạt. Vui lòng kiểm tra hộp thư.');
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Gửi lại email thất bại. Vui lòng thử lại.');
+      } finally {
+        setIsResending(false);
+      }
+    });
   };
 
   return (

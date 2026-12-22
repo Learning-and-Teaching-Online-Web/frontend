@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import axiosClient from '../../../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import { paymentApi } from '../../../services/paymentApi';
 import type { PaymentGatewayConfig } from '../../../types/payment.types';
 import {
@@ -93,6 +94,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   const [depositMode, setDepositMode] = useState<DepositTabMode>('zalopay');
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig>(DEFAULT_CONFIG);
   const [isDepositing, setIsDepositing] = useState<boolean>(false);
+  const { runWithLock } = useActionLock();
   const [selectedTx, setSelectedTx] = useState<{
     tx: WalletTransactionDetailItem;
     isExpense: boolean;
@@ -150,52 +152,56 @@ export const WalletTab: React.FC<WalletTabProps> = ({
       return;
     }
 
-    if (depositMode === 'zalopay') {
+    await runWithLock('teacher-deposit', async () => {
+      if (depositMode === 'zalopay') {
+        try {
+          setIsDepositing(true);
+          const res = await paymentApi.createZaloPayOrder({
+            purpose: 'wallet_deposit',
+            amount: depositAmount,
+          });
+          if (res.success && res.data?.orderUrl) {
+            toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
+            window.location.href = res.data.orderUrl;
+            return;
+          }
+          toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
+        } catch (err: unknown) {
+          if (isDuplicateRequestError(err)) return;
+          const msg =
+            typeof err === 'object' && err !== null && 'response' in err
+              ? (err as { response?: { data?: { error?: string; message?: string } } }).response?.data?.error ||
+                (err as { response?: { data?: { message?: string } } }).response?.data?.message
+              : undefined;
+          toast.error(msg || 'Có lỗi xảy ra khi kết nối cổng ZaloPay.');
+        } finally {
+          setIsDepositing(false);
+        }
+        return;
+      }
+
+      // Mock deposit fallback (Dev/Demo)
       try {
         setIsDepositing(true);
-        const res = await paymentApi.createZaloPayOrder({
-          purpose: 'wallet_deposit',
-          amount: depositAmount,
-        });
-        if (res.success && res.data?.orderUrl) {
-          toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
-          window.location.href = res.data.orderUrl;
-          return;
+        const res = await axiosClient.post('/tutors/wallet/deposit', { amount: depositAmount });
+        toast.success(res.data.message || 'Nạp tiền vào ví thành công!');
+        setDepositAmountText('');
+        if (loadDashboardData) {
+          await loadDashboardData();
         }
-        toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
       } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error depositing to wallet:', err);
         const msg =
           typeof err === 'object' && err !== null && 'response' in err
             ? (err as { response?: { data?: { error?: string; message?: string } } }).response?.data?.error ||
               (err as { response?: { data?: { message?: string } } }).response?.data?.message
             : undefined;
-        toast.error(msg || 'Có lỗi xảy ra khi kết nối cổng ZaloPay.');
+        toast.error(msg || 'Có lỗi xảy ra khi nạp tiền.');
       } finally {
         setIsDepositing(false);
       }
-      return;
-    }
-
-    // Mock deposit fallback (Dev/Demo)
-    try {
-      setIsDepositing(true);
-      const res = await axiosClient.post('/tutors/wallet/deposit', { amount: depositAmount });
-      toast.success(res.data.message || 'Nạp tiền vào ví thành công!');
-      setDepositAmountText('');
-      if (loadDashboardData) {
-        await loadDashboardData();
-      }
-    } catch (err: unknown) {
-      console.error('Error depositing to wallet:', err);
-      const msg =
-        typeof err === 'object' && err !== null && 'response' in err
-          ? (err as { response?: { data?: { error?: string; message?: string } } }).response?.data?.error ||
-            (err as { response?: { data?: { message?: string } } }).response?.data?.message
-          : undefined;
-      toast.error(msg || 'Có lỗi xảy ra khi nạp tiền.');
-    } finally {
-      setIsDepositing(false);
-    }
+    });
   };
 
   const setQuickAmount = (val: number) => {

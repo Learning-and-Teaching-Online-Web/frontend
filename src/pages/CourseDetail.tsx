@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Clock, Users, BookOpen, HelpCircle, Star, Award, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target, MessageSquare, ShieldCheck } from 'lucide-react';
+import { useParams, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Clock, Users, BookOpen, HelpCircle, Star, Award, Trash2, AlertCircle, CheckCircle2, Video, FileText, ExternalLink, PlayCircle, X, Heart, Sparkles, Target, MessageSquare, ShieldCheck } from 'lucide-react';
 import { toast } from 'react-toastify';
 import {
   courseApi,
@@ -20,6 +20,8 @@ import { LessonQuizPreviewModal } from '../components/teacher/LessonQuizPreviewM
 import { bookingApi } from '../services/bookingApi';
 import { paymentApi } from '../services/paymentApi';
 import { favoriteApi } from '../services/favoriteApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import authStorage from '../utils/authStorage';
 import {
   LessonAiSummaryCard,
@@ -32,7 +34,11 @@ import {
   type QuizAnswersMap,
   type SubmitQuizAnswerPayload
 } from '../components/student/QuizExamView';
-import { QuizResultModal, type QuizResultData } from '../components/student/QuizResultModal';
+import {
+  QuizResultModal,
+  type JumpToVideoSourceParams,
+  type QuizResultData
+} from '../components/student/QuizResultModal';
 import type { LessonSummaryDetailData } from '../types/lessonSummary.types';
 import { getCourseTypeDetailLabel, isVideoCourseType } from '../utils/courseType';
 import {
@@ -53,11 +59,43 @@ import '../styles/CourseDetail.css';
 const CourseDetail: React.FC = () => {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const lessonIdParam = searchParams.get('lessonId');
   const timeParam = searchParams.get('t');
   const [activeTab, setActiveTab] = useState<CourseDetailTab>(() => resolveCourseDetailTab(tabParam));
+  const { isLocked, runWithLock } = useActionLock();
+  const [returnToQuizContext, setReturnToQuizContext] = useState<{
+    returnPath?: string;
+    result: QuizResultData;
+    isLocal?: boolean;
+  } | null>(() => {
+    const state = location.state as {
+      returnToQuizResult?: { returnPath: string; result: QuizResultData };
+    } | null;
+    if (state?.returnToQuizResult?.result) {
+      return {
+        returnPath: state.returnToQuizResult.returnPath,
+        result: state.returnToQuizResult.result,
+        isLocal: false
+      };
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    const state = location.state as {
+      returnToQuizResult?: { returnPath: string; result: QuizResultData };
+    } | null;
+    if (state?.returnToQuizResult?.result) {
+      setReturnToQuizContext({
+        returnPath: state.returnToQuizResult.returnPath,
+        result: state.returnToQuizResult.result,
+        isLocal: false
+      });
+    }
+  }, [location.state]);
   const autoScrolledTabKeyRef = useRef<string | null>(null);
   const autoOpenedLessonKeyRef = useRef<string | null>(null);
   const [course, setCourse] = useState<any>(null);
@@ -300,6 +338,7 @@ const CourseDetail: React.FC = () => {
       const res = await quizApi.getOrGenerateLessonQuiz(targetLessonId);
       if (res?.success && res.data) {
         setSelectedLessonModal(null);
+        setReturnToQuizContext(null);
         setActiveLessonQuiz({
           lessonId: targetLessonId,
           lessonTitle: lessonItem?.title || res.data.title,
@@ -541,22 +580,25 @@ const CourseDetail: React.FC = () => {
     }
     if (!course || !course.tutor_id) return;
 
-    try {
-      const res = await favoriteApi.toggleFavorite(course.tutor_id);
-      if (res && res.success) {
-        setIsFavoriteTutor(!isFavoriteTutor);
-        if (!isFavoriteTutor) {
-          toast.success(`Đã thêm ${course.instructor} vào danh sách gia sư yêu thích! ❤️`);
+    await runWithLock('course-favorite-tutor', async () => {
+      try {
+        const res = await favoriteApi.toggleFavorite(course.tutor_id!);
+        if (res && res.success) {
+          setIsFavoriteTutor(!isFavoriteTutor);
+          if (!isFavoriteTutor) {
+            toast.success(`Đã thêm ${course.instructor} vào danh sách gia sư yêu thích! ❤️`);
+          } else {
+            toast.info(`Đã xóa ${course.instructor} khỏi danh sách yêu thích.`);
+          }
         } else {
-          toast.info(`Đã xóa ${course.instructor} khỏi danh sách yêu thích.`);
+          toast.error(res?.error || 'Không thể thay đổi trạng thái yêu thích.');
         }
-      } else {
-        toast.error(res?.error || 'Không thể thay đổi trạng thái yêu thích.');
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error toggling favorite tutor:', err);
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu gia sư yêu thích.');
       }
-    } catch (err: any) {
-      console.error('Error toggling favorite tutor:', err);
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu gia sư yêu thích.');
-    }
+    });
   };
 
   const handleStartNow = async () => {
@@ -583,99 +625,106 @@ const CourseDetail: React.FC = () => {
       return;
     }
 
-    const isRefundedOrCancelledBooking = Boolean(
-      myBooking &&
-        (myBooking.status === 'refunded' ||
-          myBooking.payment_status === 'refunded' ||
-          myBooking.status === 'cancelled')
-    );
+    await runWithLock('course-enroll-pay', async () => {
+      const isRefundedOrCancelledBooking = Boolean(
+        myBooking &&
+          (myBooking.status === 'refunded' ||
+            myBooking.payment_status === 'refunded' ||
+            myBooking.status === 'cancelled')
+      );
 
-    // Trường hợp 1: Đã đăng ký nhưng chưa thanh toán -> Tiến hành thanh toán bằng ví học viên
-    if (myBooking && !isRefundedOrCancelledBooking && myBooking.payment_status !== 'paid') {
+      // Trường hợp 1: Đã đăng ký nhưng chưa thanh toán -> Tiến hành thanh toán bằng ví học viên
+      if (myBooking && !isRefundedOrCancelledBooking && myBooking.payment_status !== 'paid') {
+        try {
+          toast.info('Đang thực hiện thanh toán qua ví học viên...');
+          const res = await bookingApi.payBooking(myBooking.booking_id);
+          if (res && res.success) {
+            toast.success('Thanh toán khóa học thành công! Bạn hiện đã có quyền xem video bài giảng.');
+            setMyBooking((prev: any) => ({
+              ...prev,
+              payment_status: 'paid',
+              status: 'confirmed'
+            }));
+            await checkEnrollmentStatus(course.type);
+          } else {
+            toast.error(res.error || 'Thanh toán thất bại.');
+          }
+        } catch (err: any) {
+          if (isDuplicateRequestError(err)) return;
+          console.error('Error paying for course:', err);
+          const msg = err.response?.data?.error || err.message || 'Thanh toán thất bại do lỗi hệ thống.';
+          toast.error(msg);
+        }
+        return;
+      }
+
+      // Trường hợp 2: Đã đăng ký và thanh toán thành công
+      if (myBooking && !isRefundedOrCancelledBooking && myBooking.payment_status === 'paid') {
+        return;
+      }
+
+      // Trường hợp 3: Chưa đăng ký -> Tạo đơn đặt lớp (Booking) ở trạng thái unpaid/pending
+      const schedules = course.schedules || [];
+      const availableSchedule = schedules.find((s: any) => s.status !== 'completed');
+
       try {
-        toast.info('Đang thực hiện thanh toán qua ví học viên...');
-        const res = await bookingApi.payBooking(myBooking.booking_id);
+        toast.info('Đang xử lý đăng ký khóa học...');
+        const res = await bookingApi.create({
+          courseId: courseId,
+          scheduleId: availableSchedule?.schedule_id,
+          notes: course.isFree ? 'Đăng ký học miễn phí từ NovaLearn' : 'Đăng ký khóa học trả phí từ NovaLearn'
+        });
+
         if (res && res.success) {
-          toast.success('Thanh toán khóa học thành công! Bạn hiện đã có quyền xem video bài giảng.');
-          setMyBooking((prev: any) => ({
-            ...prev,
-            payment_status: 'paid',
-            status: 'confirmed'
-          }));
-          await checkEnrollmentStatus(course.type);
+          if (course.isFree) {
+            toast.success('Đăng ký khóa học miễn phí thành công! Đang chuyển đến bảng điều khiển...');
+            setTimeout(() => navigate('/student/dashboard'), 1500);
+          } else {
+            toast.success('Đăng ký thành công! Bạn có thể chọn "Thanh toán bằng Ví" hoặc "Thanh toán qua ZaloPay" ngay bên dưới.');
+            setMyBooking({
+              booking_id: res.data?.booking_id || res.data?.id,
+              payment_status: 'unpaid',
+              status: 'pending'
+            });
+          }
         } else {
-          toast.error(res.error || 'Thanh toán thất bại.');
+          toast.error(res.error || 'Có lỗi xảy ra khi đăng ký khóa học.');
         }
       } catch (err: any) {
-        console.error('Error paying for course:', err);
-        const msg = err.response?.data?.error || err.message || 'Thanh toán thất bại do lỗi hệ thống.';
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error booking course:', err);
+        const msg = err.response?.data?.error || err.message || 'Có lỗi xảy ra khi kết nối hệ thống.';
         toast.error(msg);
       }
-      return;
-    }
-
-    // Trường hợp 2: Đã đăng ký và thanh toán thành công
-    if (myBooking && !isRefundedOrCancelledBooking && myBooking.payment_status === 'paid') {
-      return;
-    }
-
-    // Trường hợp 3: Chưa đăng ký -> Tạo đơn đặt lớp (Booking) ở trạng thái unpaid/pending
-    const schedules = course.schedules || [];
-    const availableSchedule = schedules.find((s: any) => s.status !== 'completed');
-
-    try {
-      toast.info('Đang xử lý đăng ký khóa học...');
-      const res = await bookingApi.create({
-        courseId: courseId,
-        scheduleId: availableSchedule?.schedule_id,
-        notes: course.isFree ? 'Đăng ký học miễn phí từ NovaLearn' : 'Đăng ký khóa học trả phí từ NovaLearn'
-      });
-
-      if (res && res.success) {
-        if (course.isFree) {
-          toast.success('Đăng ký khóa học miễn phí thành công! Đang chuyển đến bảng điều khiển...');
-          setTimeout(() => navigate('/student/dashboard'), 1500);
-        } else {
-          toast.success('Đăng ký thành công! Bạn có thể chọn "Thanh toán bằng Ví" hoặc "Thanh toán qua ZaloPay" ngay bên dưới.');
-          setMyBooking({
-            booking_id: res.data?.booking_id || res.data?.id,
-            payment_status: 'unpaid',
-            status: 'pending'
-          });
-        }
-      } else {
-        toast.error(res.error || 'Có lỗi xảy ra khi đăng ký khóa học.');
-      }
-    } catch (err: any) {
-      console.error('Error booking course:', err);
-      const msg = err.response?.data?.error || err.message || 'Có lỗi xảy ra khi kết nối hệ thống.';
-      toast.error(msg);
-    }
+    });
   };
 
   const handlePayWithZaloPay = async () => {
-    if (!myBooking?.booking_id || isPayingZaloPay) return;
-    try {
-      setIsPayingZaloPay(true);
-      toast.info('Đang khởi tạo giao dịch ZaloPay...');
-      const res = await paymentApi.createZaloPayOrder({
-        purpose: 'course_booking',
-        bookingId: myBooking.booking_id,
-      });
-      if (res.success && res.data?.orderUrl) {
-        window.location.href = res.data.orderUrl;
-        return;
+    if (!myBooking?.booking_id) return;
+    await runWithLock('course-enroll-pay', async () => {
+      try {
+        setIsPayingZaloPay(true);
+        toast.info('Đang khởi tạo giao dịch ZaloPay...');
+        const res = await paymentApi.createZaloPayOrder({
+          purpose: 'course_booking',
+          bookingId: myBooking.booking_id,
+        });
+        if (res.success && res.data?.orderUrl) {
+          window.location.href = res.data.orderUrl;
+          return;
+        }
+        toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        const msg =
+          typeof err === 'object' && err !== null && 'response' in err
+            ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
+            : undefined;
+        toast.error(msg || 'Không thể kết nối tới cổng thanh toán ZaloPay.');
+      } finally {
+        setIsPayingZaloPay(false);
       }
-      toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
-    } catch (err: unknown) {
-      const msg =
-        typeof err === 'object' && err !== null && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : undefined;
-      toast.error(msg || 'Không thể kết nối tới cổng thanh toán ZaloPay.');
-    } finally {
-      setIsPayingZaloPay(false);
-    }
+    });
   };
 
   const handleQaCommentSubmit = async (e: React.FormEvent) => {
@@ -693,22 +742,25 @@ const CourseDetail: React.FC = () => {
       return;
     }
 
-    try {
-      setIsSubmittingQa(true);
-      const res = await courseApi.createComment(courseId!, qaText.trim());
-      if (res && res.success) {
-        setQaSuccessMsg('Đã gửi bình luận của bạn!');
-        setQaText('');
-        fetchCourseComments(courseId!);
-      } else {
-        setQaErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+    await runWithLock('course-qa-submit', async () => {
+      try {
+        setIsSubmittingQa(true);
+        const res = await courseApi.createComment(courseId!, qaText.trim());
+        if (res && res.success) {
+          setQaSuccessMsg('Đã gửi bình luận của bạn!');
+          setQaText('');
+          fetchCourseComments(courseId!);
+        } else {
+          setQaErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error submitting course Q&A comment:', err);
+        setQaErrorMsg(err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.');
+      } finally {
+        setIsSubmittingQa(false);
       }
-    } catch (err: any) {
-      console.error('Error submitting course Q&A comment:', err);
-      setQaErrorMsg(err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.');
-    } finally {
-      setIsSubmittingQa(false);
-    }
+    });
   };
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -726,37 +778,43 @@ const CourseDetail: React.FC = () => {
       return;
     }
 
-    try {
-      setIsSubmitting(true);
-      const res = await courseApi.createComment(courseId!, commentText.trim(), selectedRating);
-      if (res && res.success) {
-        setSuccessMsg('Đăng đánh giá thành công!');
-        setCommentText('');
-        fetchCourseComments(courseId!);
-      } else {
-        setErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi đánh giá.');
+    await runWithLock('course-review-submit', async () => {
+      try {
+        setIsSubmitting(true);
+        const res = await courseApi.createComment(courseId!, commentText.trim(), selectedRating);
+        if (res && res.success) {
+          setSuccessMsg('Đăng đánh giá thành công!');
+          setCommentText('');
+          fetchCourseComments(courseId!);
+        } else {
+          setErrorMsg(res?.error || 'Có lỗi xảy ra khi gửi đánh giá.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error submitting course review:', err);
+        const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi đánh giá.';
+        setErrorMsg(msg);
+      } finally {
+        setIsSubmitting(false);
       }
-    } catch (err: any) {
-      console.error('Error submitting course review:', err);
-      const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi đánh giá.';
-      setErrorMsg(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   const handleDeleteComment = async (commentId: string) => {
     if (!window.confirm('Bạn có chắc muốn xóa bình luận này không?')) return;
-    try {
-      const res = await courseApi.deleteComment(commentId);
-      if (res && res.success) {
-        setCommentsList(prev => prev.filter(c => c.comment_id !== commentId));
-        toast.success('Xóa bình luận thành công');
+    await runWithLock(`delete-comment-${commentId}`, async () => {
+      try {
+        const res = await courseApi.deleteComment(commentId);
+        if (res && res.success) {
+          setCommentsList(prev => prev.filter(c => c.comment_id !== commentId));
+          toast.success('Xóa bình luận thành công');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error deleting course comment:', err);
+        toast.error(err.response?.data?.error || 'Không thể xóa bình luận.');
       }
-    } catch (err: any) {
-      console.error('Error deleting course comment:', err);
-      toast.error(err.response?.data?.error || 'Không thể xóa bình luận.');
-    }
+    });
   };
 
   const renderStars = (rating: number) => {
@@ -937,15 +995,17 @@ const CourseDetail: React.FC = () => {
                     type="button"
                     className="start-now-btn detail-hero-cta-btn"
                     onClick={handleStartNow}
-                    disabled={isPayingZaloPay}
+                    disabled={isPayingZaloPay || isLocked('course-enroll-pay')}
                   >
-                    {`💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
+                    {isLocked('course-enroll-pay') && !isPayingZaloPay
+                      ? 'Đang xử lý thanh toán...'
+                      : `💳 Thanh toán bằng Ví (${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(course.price)})`}
                   </button>
                   {zalopayEnabled && (
                     <button
                       type="button"
                       className="start-now-btn detail-hero-cta-btn"
-                      disabled={isPayingZaloPay}
+                      disabled={isPayingZaloPay || isLocked('course-enroll-pay')}
                       onClick={() => void handlePayWithZaloPay()}
                       style={{
                         background: 'linear-gradient(135deg, #0068ff, #004ecc)',
@@ -962,6 +1022,7 @@ const CourseDetail: React.FC = () => {
                 <button
                   type="button"
                   className="start-now-btn detail-hero-cta-btn"
+                  disabled={isLocked('course-enroll-pay')}
                   onClick={handleStartNow}
                   style={
                     course.isFree
@@ -969,9 +1030,11 @@ const CourseDetail: React.FC = () => {
                       : undefined
                   }
                 >
-                  {course.isFree
-                    ? '🎓 Đăng ký trọn gói miễn phí'
-                    : '💳 Đăng ký khóa học ngay'}
+                  {isLocked('course-enroll-pay')
+                    ? 'Đang xử lý...'
+                    : course.isFree
+                      ? '🎓 Đăng ký trọn gói miễn phí'
+                      : '💳 Đăng ký khóa học ngay'}
                 </button>
               )}
             </div>
@@ -1532,43 +1595,47 @@ const CourseDetail: React.FC = () => {
                                 {(isAuthor || isAdmin) && isLessonApproved && (
                                   <button
                                     type="button"
-                                    onClick={async () => {
-                                      setTeacherPreviewQuiz({
-                                        lessonId,
-                                        lessonTitle: item.title,
-                                        quiz: null
-                                      });
-                                      setIsLoadingTeacherPreviewQuiz(true);
-                                      try {
-                                        const qRes = await quizApi.getOrGenerateLessonQuiz(lessonId);
-                                        if (qRes?.success && qRes.data) {
-                                          setTeacherPreviewQuiz({
-                                            lessonId,
-                                            lessonTitle: item.title,
-                                            quiz: qRes.data
-                                          });
-                                          setLessonQuizzesById((prev) => ({
-                                            ...prev,
-                                            [lessonId]: {
-                                              quiz_id: qRes.data.quiz_id,
-                                              lesson_id: lessonId,
-                                              title: qRes.data.title,
-                                              passing_score: qRes.data.passing_score ?? 5,
-                                              question_count: qRes.data.questions?.length ?? 5,
-                                              generated_by_ai: Boolean(qRes.data.generated_by_ai),
-                                              created_at: prev[lessonId]?.created_at || new Date().toISOString()
-                                            }
-                                          }));
-                                        } else {
-                                          toast.error(qRes?.error || 'Không thể tải Quiz chung.');
+                                    disabled={isLoadingTeacherPreviewQuiz || isLocked(`preview-quiz-${lessonId}`)}
+                                    onClick={() => {
+                                      void runWithLock(`preview-quiz-${lessonId}`, async () => {
+                                        setTeacherPreviewQuiz({
+                                          lessonId,
+                                          lessonTitle: item.title,
+                                          quiz: null
+                                        });
+                                        setIsLoadingTeacherPreviewQuiz(true);
+                                        try {
+                                          const qRes = await quizApi.getOrGenerateLessonQuiz(lessonId);
+                                          if (qRes?.success && qRes.data) {
+                                            setTeacherPreviewQuiz({
+                                              lessonId,
+                                              lessonTitle: item.title,
+                                              quiz: qRes.data
+                                            });
+                                            setLessonQuizzesById((prev) => ({
+                                              ...prev,
+                                              [lessonId]: {
+                                                quiz_id: qRes.data.quiz_id,
+                                                lesson_id: lessonId,
+                                                title: qRes.data.title,
+                                                passing_score: qRes.data.passing_score ?? 5,
+                                                question_count: qRes.data.questions?.length ?? 5,
+                                                generated_by_ai: Boolean(qRes.data.generated_by_ai),
+                                                created_at: prev[lessonId]?.created_at || new Date().toISOString()
+                                              }
+                                            }));
+                                          } else {
+                                            toast.error(qRes?.error || 'Không thể tải Quiz chung.');
+                                            setTeacherPreviewQuiz(null);
+                                          }
+                                        } catch (err: any) {
+                                          if (isDuplicateRequestError(err)) return;
+                                          toast.error(err?.response?.data?.error || 'Không thể tải Quiz chung.');
                                           setTeacherPreviewQuiz(null);
+                                        } finally {
+                                          setIsLoadingTeacherPreviewQuiz(false);
                                         }
-                                      } catch (err: any) {
-                                        toast.error(err?.response?.data?.error || 'Không thể tải Quiz chung.');
-                                        setTeacherPreviewQuiz(null);
-                                      } finally {
-                                        setIsLoadingTeacherPreviewQuiz(false);
-                                      }
+                                      });
                                     }}
                                     style={{
                                       border: '1px solid #ddd6fe',
@@ -1718,6 +1785,8 @@ const CourseDetail: React.FC = () => {
                     </p>
                     {authStorage.getUserRole() !== 'tutor' && authStorage.getUserRole() !== 'admin' && (
                       <button
+                        type="button"
+                        disabled={isLocked('course-favorite-tutor')}
                         onClick={handleToggleFavoriteTutor}
                         style={{
                           marginTop: '12px',
@@ -1731,7 +1800,8 @@ const CourseDetail: React.FC = () => {
                           color: isFavoriteTutor ? '#ef4444' : 'var(--text-main)',
                           fontWeight: 600,
                           fontSize: '13px',
-                          cursor: 'pointer'
+                          cursor: isLocked('course-favorite-tutor') ? 'not-allowed' : 'pointer',
+                          opacity: isLocked('course-favorite-tutor') ? 0.65 : 1
                         }}
                       >
                         <Heart size={16} fill={isFavoriteTutor ? '#ef4444' : 'none'} color={isFavoriteTutor ? '#ef4444' : '#64748b'} />
@@ -1790,10 +1860,11 @@ const CourseDetail: React.FC = () => {
                             {userRole === 'admin' && (
                               <button
                                 type="button"
+                                disabled={isLocked(`delete-comment-${comm.comment_id}`)}
                                 onClick={() => handleDeleteComment(comm.comment_id)}
-                                style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: isLocked(`delete-comment-${comm.comment_id}`) ? 'not-allowed' : 'pointer', opacity: isLocked(`delete-comment-${comm.comment_id}`) ? 0.5 : 1, marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                               >
-                                <Trash2 size={12} /> Xóa bình luận
+                                <Trash2 size={12} /> {isLocked(`delete-comment-${comm.comment_id}`) ? 'Đang xóa...' : 'Xóa bình luận'}
                               </button>
                             )}
                           </div>
@@ -1891,10 +1962,11 @@ const CourseDetail: React.FC = () => {
                           {userRole === 'admin' && (
                             <button
                               type="button"
+                              disabled={isLocked(`delete-comment-${comm.comment_id}`)}
                               onClick={() => handleDeleteComment(comm.comment_id)}
-                              style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: 'pointer', marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              style={{ border: 'none', background: 'none', color: '#ef4444', fontSize: '12px', cursor: isLocked(`delete-comment-${comm.comment_id}`) ? 'not-allowed' : 'pointer', opacity: isLocked(`delete-comment-${comm.comment_id}`) ? 0.5 : 1, marginTop: '8px', padding: 0, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                             >
-                              <Trash2 size={12} /> Xóa đánh giá
+                              <Trash2 size={12} /> {isLocked(`delete-comment-${comm.comment_id}`) ? 'Đang xóa...' : 'Xóa đánh giá'}
                             </button>
                           )}
                         </div>
@@ -2127,10 +2199,59 @@ const CourseDetail: React.FC = () => {
                       </button>
                     </>
                   )}
+                  {returnToQuizContext && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ctx = returnToQuizContext;
+                        setSelectedLessonModal(null);
+                        setLiveModalWatchStats(null);
+                        setReturnToQuizContext(null);
+                        if (ctx.isLocal) {
+                          setLessonQuizResult(ctx.result);
+                          setLessonQuizResultOpen(true);
+                        } else if (ctx.returnPath) {
+                          navigate(ctx.returnPath, {
+                            state: { reopenQuizResult: ctx.result }
+                          });
+                        }
+                      }}
+                      style={{
+                        border: '1px solid #c7d2fe',
+                        background: '#eef2ff',
+                        color: '#4338ca',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                    >
+                      <ArrowLeft size={14} />
+                      Quay lại kết quả
+                    </button>
+                  )}
                   <button
+                    type="button"
+                    aria-label={returnToQuizContext ? 'Đóng video và quay lại kết quả bài thi' : 'Đóng video'}
                     onClick={() => {
+                      const ctx = returnToQuizContext;
                       setSelectedLessonModal(null);
                       setLiveModalWatchStats(null);
+                      if (ctx) {
+                        setReturnToQuizContext(null);
+                        if (ctx.isLocal) {
+                          setLessonQuizResult(ctx.result);
+                          setLessonQuizResultOpen(true);
+                        } else if (ctx.returnPath) {
+                          navigate(ctx.returnPath, {
+                            state: { reopenQuizResult: ctx.result }
+                          });
+                        }
+                      }
                     }}
                     className="btn-close"
                     style={{ border: 'none', background: 'none', cursor: 'pointer' }}
@@ -2191,6 +2312,43 @@ const CourseDetail: React.FC = () => {
         isOpen={lessonQuizResultOpen}
         onClose={() => setLessonQuizResultOpen(false)}
         result={lessonQuizResult}
+        onJumpToVideo={({ courseId: targetCourseId, lessonId: targetLessonId, timestampSeconds, result }: JumpToVideoSourceParams) => {
+          const parsedTime =
+            typeof timestampSeconds === 'number' && Number.isFinite(timestampSeconds)
+              ? Math.max(0, Math.floor(timestampSeconds))
+              : 0;
+
+          if (course && String(course.course_id || courseId || '') === String(targetCourseId)) {
+            const curriculumList = Array.isArray(course.curriculum) ? course.curriculum : [];
+            const targetLesson = curriculumList.find(
+              (item: any) => String(item.id || item.lesson_id || '') === String(targetLessonId)
+            );
+            if (targetLesson) {
+              setLessonQuizResultOpen(false);
+              setActiveTab('curriculum');
+              setReturnToQuizContext({ result, isLocal: true });
+              setSelectedLessonModal({
+                ...targetLesson,
+                initialTimeSeconds: parsedTime
+              });
+              return;
+            }
+          }
+
+          navigate(
+            `/courses/${targetCourseId}?lessonId=${targetLessonId}${
+              typeof timestampSeconds === 'number' ? `&t=${parsedTime}` : ''
+            }`,
+            {
+              state: {
+                returnToQuizResult: {
+                  returnPath: `/courses/${courseId}`,
+                  result
+                }
+              }
+            }
+          );
+        }}
       />
 
       {/* Tutor / Admin Shared Quiz Preview Modal */}

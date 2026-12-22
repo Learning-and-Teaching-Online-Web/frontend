@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import axiosClient from '../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import authStorage from '../utils/authStorage';
 import tutorApi from '../services/tutorApi';
 import { toast } from 'react-toastify';
@@ -55,6 +56,7 @@ const ClassDetailPage: React.FC = () => {
   const [tutorProfile, setTutorProfile] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const { runWithLock } = useActionLock();
 
   const isAuthenticated = authStorage.isAuthenticated();
   const userRole = authStorage.getUserRole();
@@ -106,6 +108,7 @@ const ClassDetailPage: React.FC = () => {
   const tutorPhone = profileData?.phone || profileData?.user?.phone || '';
   const tutorAvatar = profileData?.avatar_url || profileData?.user?.avatar_url || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop&q=80';
   const verifiedStatus = profileData?.verified_status || 'pending';
+  const profileRejectReason = profileData?.admin_note?.trim() || '';
   const isApprovedTutor = verifiedStatus === 'approved';
 
   const {
@@ -121,7 +124,15 @@ const ClassDetailPage: React.FC = () => {
     e.preventDefault();
 
     if (!isApprovedTutor) {
-      toast.error('Hồ sơ Gia sư của bạn chưa được Admin phê duyệt. Vui lòng chờ Admin duyệt trước khi đăng ký nhận lớp!');
+      if (verifiedStatus === 'rejected') {
+        toast.error(
+          profileRejectReason
+            ? `Hồ sơ Gia sư của bạn đã bị Admin từ chối (${profileRejectReason}). Vui lòng cập nhật hồ sơ để được duyệt lại!`
+            : 'Hồ sơ Gia sư của bạn đã bị Admin từ chối. Vui lòng cập nhật hồ sơ để được duyệt lại!'
+        );
+      } else {
+        toast.error('Hồ sơ Gia sư của bạn chưa được Admin phê duyệt. Vui lòng chờ Admin duyệt trước khi đăng ký nhận lớp!');
+      }
       return;
     }
 
@@ -130,26 +141,29 @@ const ClassDetailPage: React.FC = () => {
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const payload = {
-        applicant_phone: tutorPhone || authStorage.getUserName() || 'Chưa cập nhật SĐT',
-        available_from: new Date(availableFrom).toISOString(),
-        notes,
-      };
+    await runWithLock('class-apply-submit', async () => {
+      setSubmitting(true);
+      try {
+        const payload = {
+          applicant_phone: tutorPhone || authStorage.getUserName() || 'Chưa cập nhật SĐT',
+          available_from: new Date(availableFrom).toISOString(),
+          notes,
+        };
 
-      const res = await axiosClient.post(`/class-requests/${id}/apply`, payload);
-      toast.success(res.data.message || 'Xác nhận đăng ký nhận lớp thành công!');
+        const res = await axiosClient.post(`/class-requests/${id}/apply`, payload);
+        toast.success(res.data.message || 'Xác nhận đăng ký nhận lớp thành công!');
 
-      setAvailableFrom('');
-      setNotes('');
-      fetchDetail();
-    } catch (err: any) {
-      console.error('Error applying:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi ứng tuyển.');
-    } finally {
-      setSubmitting(false);
-    }
+        setAvailableFrom('');
+        setNotes('');
+        fetchDetail();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error applying:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi ứng tuyển.');
+      } finally {
+        setSubmitting(false);
+      }
+    });
   };
 
   const formatCurrency = (val: number) => {
@@ -382,8 +396,45 @@ const ClassDetailPage: React.FC = () => {
                 </div>
 
                 {!isApprovedTutor && (
-                  <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '10px 12px', marginBottom: '14px', color: '#92400e', fontSize: '0.82rem', lineHeight: 1.5 }}>
-                    <strong>⚠️ Tài khoản chưa được duyệt:</strong> Hồ sơ của bạn đang ở trạng thái <strong>{verifiedStatus === 'pending' ? 'Chờ Admin duyệt (PENDING)' : verifiedStatus === 'rejected' ? 'Bị từ chối' : 'Chưa được duyệt'}</strong>. Vui lòng cập nhật đầy đủ thông tin/bằng cấp và chờ Admin phê duyệt tài khoản trước khi ứng tuyển nhận lớp.
+                  <div
+                    style={{
+                      background: verifiedStatus === 'rejected' ? '#fef2f2' : '#fffbeb',
+                      border: `1px solid ${verifiedStatus === 'rejected' ? '#fecaca' : '#fde68a'}`,
+                      borderRadius: '8px',
+                      padding: '10px 12px',
+                      marginBottom: '14px',
+                      color: verifiedStatus === 'rejected' ? '#991b1b' : '#92400e',
+                      fontSize: '0.82rem',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    <strong>
+                      {verifiedStatus === 'rejected' ? '❌ Hồ sơ gia sư bị từ chối:' : '⚠️ Tài khoản chưa được duyệt:'}
+                    </strong>{' '}
+                    Hồ sơ của bạn đang ở trạng thái{' '}
+                    <strong>
+                      {verifiedStatus === 'pending'
+                        ? 'Chờ Admin duyệt (PENDING)'
+                        : verifiedStatus === 'rejected'
+                          ? 'Bị từ chối'
+                          : 'Chưa được duyệt'}
+                    </strong>
+                    . Vui lòng cập nhật đầy đủ thông tin/bằng cấp và chờ Admin phê duyệt tài khoản trước khi ứng tuyển nhận lớp.
+                    {verifiedStatus === 'rejected' && profileRejectReason && (
+                      <div
+                        style={{
+                          marginTop: '6px',
+                          padding: '6px 10px',
+                          borderRadius: '6px',
+                          background: 'rgba(255, 255, 255, 0.75)',
+                          border: '1px solid #fca5a5',
+                          fontWeight: 600,
+                          whiteSpace: 'pre-line',
+                        }}
+                      >
+                        Lý do từ chối của Admin: {profileRejectReason}
+                      </div>
+                    )}
                   </div>
                 )}
 

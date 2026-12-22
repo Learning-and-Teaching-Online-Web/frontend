@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import type { TransactionCategory, TransactionDirection } from '../../types/payment.types';
 import {
   formatTransactionDescription,
@@ -112,6 +114,7 @@ const TransactionHistory: React.FC = () => {
   const [payoutsPage, setPayoutsPage] = useState(1);
   const [payoutStatusFilter, setPayoutStatusFilter] = useState('pending');
   const [payoutsLoading, setPayoutsLoading] = useState(true);
+  const { isLocked, runWithLock } = useActionLock();
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -207,17 +210,20 @@ const TransactionHistory: React.FC = () => {
   }, [activeTab, txsPage, txSearch, txMethodFilter, txStatusFilter, payoutsPage, payoutStatusFilter]);
 
   const handleUpdatePayoutStatus = async (payoutId: string, status: 'completed' | 'failed') => {
-    try {
-      const response = await adminApi.updatePayoutStatus(payoutId, status);
-      if (response.success) {
-        toast.success(status === 'completed' ? 'Phê duyệt rút tiền thành công!' : 'Từ chối rút tiền thành công (đã hoàn lại số dư cho gia sư)!');
-        void reloadPayouts();
-      } else {
-        toast.error(response.error || 'Lỗi xử lý yêu cầu.');
+    await runWithLock(`payout-${payoutId}`, async () => {
+      try {
+        const response = await adminApi.updatePayoutStatus(payoutId, status);
+        if (response.success) {
+          toast.success(status === 'completed' ? 'Phê duyệt rút tiền thành công!' : 'Từ chối rút tiền thành công (đã hoàn lại số dư cho gia sư)!');
+          await reloadPayouts();
+        } else {
+          toast.error(response.error || 'Lỗi xử lý yêu cầu.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || 'Lỗi hệ thống.');
       }
-    } catch {
-      toast.error('Lỗi hệ thống.');
-    }
+    });
   };
 
   const formatPrice = (value: string | number) => {
@@ -607,14 +613,18 @@ const TransactionHistory: React.FC = () => {
                             {po.status === 'pending' && (
                               <>
                                 <button 
+                                  type="button"
+                                  disabled={isLocked(`payout-${po.payout_id}`)}
                                   onClick={() => handleUpdatePayoutStatus(po.payout_id, 'completed')} 
                                   className="admin-btn sm success"
                                   title="Xác nhận đã chuyển tiền thành công"
                                 >
                                   <Check size={14} />
-                                  <span>Duyệt rút</span>
+                                  <span>{isLocked(`payout-${po.payout_id}`) ? 'Đang xử lý...' : 'Duyệt rút'}</span>
                                 </button>
                                 <button 
+                                  type="button"
+                                  disabled={isLocked(`payout-${po.payout_id}`)}
                                   onClick={() => handleUpdatePayoutStatus(po.payout_id, 'failed')} 
                                   className="admin-btn sm danger"
                                   title="Từ chối yêu cầu và hoàn tiền"

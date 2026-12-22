@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useActionLock } from '../../hooks/useActionLock';
 import { Check, Clock, UserCheck, X } from 'lucide-react';
 import type {
   AttendanceStatus,
@@ -84,6 +85,7 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
 }) => {
   const [drafts, setDrafts] = useState<Record<string, DraftRowState>>({});
   const [savingStudentId, setSavingStudentId] = useState<string | null>(null);
+  const { runWithLock } = useActionLock();
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   useEffect(() => {
@@ -127,18 +129,20 @@ export const AttendanceModal: React.FC<AttendanceModalProps> = ({
 
   const handleSave = async (student: StudentAttendanceDetailItem): Promise<void> => {
     if (!overview || !onSaveStudentStatus) return;
-    const draft = getDraft(student);
-    setSavingStudentId(student.student_id);
-    try {
-      await onSaveStudentStatus(
-        overview.schedule_id,
-        student.student_id,
-        draft.status,
-        draft.note.trim() || null
-      );
-    } finally {
-      setSavingStudentId(null);
-    }
+    await runWithLock(`attendance-save-${student.student_id}`, async () => {
+      const draft = getDraft(student);
+      setSavingStudentId(student.student_id);
+      try {
+        await onSaveStudentStatus(
+          overview.schedule_id,
+          student.student_id,
+          draft.status,
+          draft.note.trim() || null
+        );
+      } finally {
+        setSavingStudentId(null);
+      }
+    });
   };
 
   const modalTestId =

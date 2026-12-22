@@ -16,6 +16,8 @@ import {
 import { toast } from 'react-toastify';
 import AdminLayout from '../../components/admin/AdminLayout';
 import adminApi from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import type {
   PolicyConstraintsMap,
   PolicyFaqItem,
@@ -809,6 +811,7 @@ export const PolicyManagementContent: React.FC<PolicyManagementContentProps> = (
 const PolicyManagement: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const { runWithLock } = useActionLock();
   const [settings, setSettings] = useState<PolicySettingsConfig>(DEFAULT_POLICY_SETTINGS);
   const [defaults, setDefaults] = useState<PolicySettingsConfig>(DEFAULT_POLICY_SETTINGS);
   const [constraints, setConstraints] = useState<PolicyConstraintsMap>(DEFAULT_POLICY_CONSTRAINTS);
@@ -857,68 +860,74 @@ const PolicyManagement: React.FC = () => {
   }, [loadPolicies]);
 
   const handleSaveSettings = async (nextSettings: PolicySettingsConfig) => {
-    setSaving(true);
-    try {
-      const res = await adminApi.updatePoliciesConfig(nextSettings);
-      if (res?.success && res.data) {
-        setSettings(res.data.settings);
-        setVersion(res.data.version);
-        setUpdatedAt(res.data.updated_at);
-        toast.success(
-          res.message ||
-            'Cập nhật chính sách hệ thống thành công (đã lên lịch đồng bộ Chatbox AI).',
-        );
-      } else {
-        toast.error('Cập nhật chính sách thất bại.');
+    await runWithLock('policy-save-settings', async () => {
+      setSaving(true);
+      try {
+        const res = await adminApi.updatePoliciesConfig(nextSettings);
+        if (res?.success && res.data) {
+          setSettings(res.data.settings);
+          setVersion(res.data.version);
+          setUpdatedAt(res.data.updated_at);
+          toast.success(
+            res.message ||
+              'Cập nhật chính sách hệ thống thành công (đã lên lịch đồng bộ Chatbox AI).',
+          );
+        } else {
+          toast.error('Cập nhật chính sách thất bại.');
+        }
+      } catch (error: unknown) {
+        if (isDuplicateRequestError(error)) return;
+        const errMessage =
+          (error as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+          'Không thể cập nhật chính sách hệ thống.';
+        toast.error(errMessage);
+      } finally {
+        setSaving(false);
       }
-    } catch (error: unknown) {
-      const errMessage =
-        (error as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-        'Không thể cập nhật chính sách hệ thống.';
-      toast.error(errMessage);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   const handleSaveContent = async (payload: {
     sections: PolicySectionItem[];
     faqs: PolicyFaqItem[];
   }) => {
-    setSaving(true);
-    try {
-      const res = await adminApi.updatePoliciesConfig({
-        sections: payload.sections,
-        faqs: payload.faqs,
-      });
-      if (res?.success && res.data) {
-        if (Array.isArray(res.data.sections)) {
-          setSections(res.data.sections);
+    await runWithLock('policy-save-content', async () => {
+      setSaving(true);
+      try {
+        const res = await adminApi.updatePoliciesConfig({
+          sections: payload.sections,
+          faqs: payload.faqs,
+        });
+        if (res?.success && res.data) {
+          if (Array.isArray(res.data.sections)) {
+            setSections(res.data.sections);
+          } else {
+            setSections(payload.sections);
+          }
+          if (Array.isArray(res.data.faqs)) {
+            setFaqs(res.data.faqs);
+          } else {
+            setFaqs(payload.faqs);
+          }
+          setVersion(res.data.version);
+          setUpdatedAt(res.data.updated_at);
+          toast.success(
+            res.message ||
+              'Đã lưu nội dung Điều khoản, Chính sách & FAQ (tự động đồng bộ Chatbox AI).',
+          );
         } else {
-          setSections(payload.sections);
+          toast.error('Lưu nội dung chính sách thất bại.');
         }
-        if (Array.isArray(res.data.faqs)) {
-          setFaqs(res.data.faqs);
-        } else {
-          setFaqs(payload.faqs);
-        }
-        setVersion(res.data.version);
-        setUpdatedAt(res.data.updated_at);
-        toast.success(
-          res.message ||
-            'Đã lưu nội dung Điều khoản, Chính sách & FAQ (tự động đồng bộ Chatbox AI).',
-        );
-      } else {
-        toast.error('Lưu nội dung chính sách thất bại.');
+      } catch (error: unknown) {
+        if (isDuplicateRequestError(error)) return;
+        const errMessage =
+          (error as { response?: { data?: { error?: string } } })?.response?.data?.error ||
+          'Không thể lưu nội dung Điều khoản, Chính sách & FAQ.';
+        toast.error(errMessage);
+      } finally {
+        setSaving(false);
       }
-    } catch (error: unknown) {
-      const errMessage =
-        (error as { response?: { data?: { error?: string } } })?.response?.data?.error ||
-        'Không thể lưu nội dung Điều khoản, Chính sách & FAQ.';
-      toast.error(errMessage);
-    } finally {
-      setSaving(false);
-    }
+    });
   };
 
   return (

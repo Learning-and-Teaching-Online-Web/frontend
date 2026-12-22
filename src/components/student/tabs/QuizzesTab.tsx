@@ -18,7 +18,11 @@ import {
   type QuizAnswersMap,
   type SubmitQuizAnswerPayload
 } from '../QuizExamView';
-import { QuizResultModal, type QuizResultData } from '../QuizResultModal';
+import {
+  QuizResultModal,
+  type JumpToVideoSourceParams,
+  type QuizResultData
+} from '../QuizResultModal';
 import {
   quizApi,
   buildEnrichedSubmitResult,
@@ -26,6 +30,8 @@ import {
   mapSubmitResultToModalData,
   type GeneratedQuizData
 } from '../../../services/quizApi';
+import { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import '../../../styles/student/QuizzesTab.css';
 
 export interface QuizPrefillContext {
@@ -43,6 +49,9 @@ export interface QuizzesTabProps {
   onRefreshAttempts?: () => Promise<void> | void;
   prefillQuiz?: QuizPrefillContext | null;
   onConsumePrefill?: () => void;
+  reopenQuizResult?: QuizResultData | null;
+  onConsumeReopenQuizResult?: () => void;
+  onJumpToVideo?: (params: JumpToVideoSourceParams) => void;
 }
 
 export interface QuizGenerateButtonState {
@@ -100,7 +109,10 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   onGenerateQuiz,
   onRefreshAttempts,
   prefillQuiz = null,
-  onConsumePrefill
+  onConsumePrefill,
+  reopenQuizResult = null,
+  onConsumeReopenQuizResult,
+  onJumpToVideo
 }) => {
   const hasInitialPrefill = Boolean(
     prefillQuiz?.lessonId || prefillQuiz?.topic || prefillQuiz?.courseId
@@ -119,6 +131,7 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   const [resultFilter, setResultFilter] = useState<QuizResultFilter>('all');
   const [selectedCourse, setSelectedCourse] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const { runWithLock } = useActionLock();
 
   const courseOptions = useMemo(() => extractUniqueCourseTitles(quizAttempts), [quizAttempts]);
   const resultCounts = useMemo(
@@ -166,6 +179,15 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
     }
   }, [prefillQuiz?.courseId, prefillQuiz?.lessonId, prefillQuiz?.topic, prefillQuiz]);
 
+  useEffect(() => {
+    if (reopenQuizResult) {
+      setResultModalData(reopenQuizResult);
+      setResultModalOpen(true);
+      setIsLoadingResultDetail(false);
+      onConsumeReopenQuizResult?.();
+    }
+  }, [reopenQuizResult, onConsumeReopenQuizResult]);
+
   const effectiveLoading = Boolean(isLoading || internalLoading);
   const buttonState = getQuizGenerateButtonState(effectiveLoading);
 
@@ -182,56 +204,59 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   };
 
   const handleModalGenerate = async (data: GenerateQuizFormData): Promise<void> => {
-    if (onGenerateQuiz) {
+    await runWithLock('quiz-generate', async () => {
+      if (onGenerateQuiz) {
+        setInternalLoading(true);
+        try {
+          await onGenerateQuiz(data);
+          setIsModalOpen(false);
+          setActivePrefill(null);
+          onConsumePrefill?.();
+        } finally {
+          setInternalLoading(false);
+        }
+        return;
+      }
+
+      const courseId = data.courseId || enrolledCourses[0]?.course_id;
+      if (!courseId) {
+        toast.error('Bạn cần đăng ký ít nhất 1 khóa học để tạo và lưu đề thi AI.');
+        return;
+      }
+
+      const selectedCourse = enrolledCourses.find((c) => c.course_id === courseId);
       setInternalLoading(true);
       try {
-        await onGenerateQuiz(data);
-        setIsModalOpen(false);
-        setActivePrefill(null);
-        onConsumePrefill?.();
+        const response = await quizApi.generateQuiz({
+          courseId,
+          ...(data.lessonId ? { lessonId: data.lessonId } : {}),
+          ...(Array.isArray(data.lessonIds) && data.lessonIds.length > 0
+            ? { lessonIds: data.lessonIds }
+            : {}),
+          ...(data.topic ? { topic: data.topic } : {}),
+          difficulty: data.difficulty,
+          numQuestions: data.numQuestions,
+          courseTitle: selectedCourse?.title
+        });
+
+        if (response.success && response.data) {
+          setResultModalOpen(false);
+          setResultModalData(null);
+          setActiveQuiz(response.data);
+          setIsModalOpen(false);
+          setActivePrefill(null);
+          onConsumePrefill?.();
+          toast.success(`Đã tạo đề thi "${response.data.title}" thành công!`);
+        } else {
+          toast.error(response.error || 'Không thể sinh đề thi AI lúc này.');
+        }
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(extractApiErrorMessage(err, 'Đã xảy ra lỗi khi sinh đề thi AI.'));
       } finally {
         setInternalLoading(false);
       }
-      return;
-    }
-
-    const courseId = data.courseId || enrolledCourses[0]?.course_id;
-    if (!courseId) {
-      toast.error('Bạn cần đăng ký ít nhất 1 khóa học để tạo và lưu đề thi AI.');
-      return;
-    }
-
-    const selectedCourse = enrolledCourses.find((c) => c.course_id === courseId);
-    setInternalLoading(true);
-    try {
-      const response = await quizApi.generateQuiz({
-        courseId,
-        ...(data.lessonId ? { lessonId: data.lessonId } : {}),
-        ...(Array.isArray(data.lessonIds) && data.lessonIds.length > 0
-          ? { lessonIds: data.lessonIds }
-          : {}),
-        ...(data.topic ? { topic: data.topic } : {}),
-        difficulty: data.difficulty,
-        numQuestions: data.numQuestions,
-        courseTitle: selectedCourse?.title
-      });
-
-      if (response.success && response.data) {
-        setResultModalOpen(false);
-        setResultModalData(null);
-        setActiveQuiz(response.data);
-        setIsModalOpen(false);
-        setActivePrefill(null);
-        onConsumePrefill?.();
-        toast.success(`Đã tạo đề thi "${response.data.title}" thành công!`);
-      } else {
-        toast.error(response.error || 'Không thể sinh đề thi AI lúc này.');
-      }
-    } catch (err: unknown) {
-      toast.error(extractApiErrorMessage(err, 'Đã xảy ra lỗi khi sinh đề thi AI.'));
-    } finally {
-      setInternalLoading(false);
-    }
+    });
   };
 
   const handleExamSubmit = async (
@@ -241,31 +266,34 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
   ): Promise<void> => {
     if (!activeQuiz) return;
 
-    setIsSubmittingExam(true);
-    try {
-      const response = await quizApi.submitQuiz(activeQuiz.quiz_id, {
-        answers: answersPayload,
-        durationSeconds
-      });
+    await runWithLock(`quiz-submit-${activeQuiz.quiz_id}`, async () => {
+      setIsSubmittingExam(true);
+      try {
+        const response = await quizApi.submitQuiz(activeQuiz.quiz_id, {
+          answers: answersPayload,
+          durationSeconds
+        });
 
-      if (response.success && response.data) {
-        const enriched = buildEnrichedSubmitResult(response.data, activeQuiz);
-        setResultModalData(mapSubmitResultToModalData(enriched));
-        setResultModalOpen(true);
-        setActiveQuiz(null);
-        toast.success(
-          `Nộp bài thành công! Điểm số: ${enriched.score}/${enriched.total_points}`
-        );
-        await onRefreshAttempts?.();
-        setCurrentPage(1);
-      } else {
-        toast.error(response.error || 'Không thể nộp bài kiểm tra.');
+        if (response.success && response.data) {
+          const enriched = buildEnrichedSubmitResult(response.data, activeQuiz);
+          setResultModalData(mapSubmitResultToModalData(enriched));
+          setResultModalOpen(true);
+          setActiveQuiz(null);
+          toast.success(
+            `Nộp bài thành công! Điểm số: ${enriched.score}/${enriched.total_points}`
+          );
+          await onRefreshAttempts?.();
+          setCurrentPage(1);
+        } else {
+          toast.error(response.error || 'Không thể nộp bài kiểm tra.');
+        }
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(extractApiErrorMessage(err, 'Lỗi hệ thống khi nộp bài kiểm tra.'));
+      } finally {
+        setIsSubmittingExam(false);
       }
-    } catch (err: unknown) {
-      toast.error(extractApiErrorMessage(err, 'Lỗi hệ thống khi nộp bài kiểm tra.'));
-    } finally {
-      setIsSubmittingExam(false);
-    }
+    });
   };
 
   const handleViewAttemptDetail = async (attemptId: string): Promise<void> => {
@@ -535,6 +563,7 @@ export const QuizzesTab: React.FC<QuizzesTabProps> = ({
         onClose={() => setResultModalOpen(false)}
         result={resultModalData}
         isLoading={isLoadingResultDetail}
+        onJumpToVideo={onJumpToVideo}
       />
     </div>
   );

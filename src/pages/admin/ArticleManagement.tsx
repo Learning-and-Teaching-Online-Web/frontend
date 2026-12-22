@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { blogApi, type CreateArticlePayload } from '../../services/blogApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { Search, Plus, Edit2, Trash2, X, FileText } from 'lucide-react';
 import { toast } from 'react-toastify';
 import authStorage from '../../utils/authStorage';
@@ -46,6 +48,7 @@ const ArticleManagement: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingArticle, setEditingArticle] = useState<ArticleItem | null>(null);
   const [formSubmitLoading, setFormSubmitLoading] = useState(false);
+  const { isLocked, runWithLock } = useActionLock();
 
   // Form Fields
   const [formData, setFormData] = useState({
@@ -173,34 +176,37 @@ const ArticleManagement: React.FC = () => {
       tags: tagList
     };
 
-    setFormSubmitLoading(true);
-    try {
-      if (editingArticle) {
-        // Update
-        const res = await blogApi.update(editingArticle.id, payload);
-        if (res && res.success) {
-          toast.success('Cập nhật bài viết thành công!');
-          closeModal();
-          fetchArticles();
+    await runWithLock('admin-article-submit', async () => {
+      setFormSubmitLoading(true);
+      try {
+        if (editingArticle) {
+          // Update
+          const res = await blogApi.update(editingArticle.id, payload);
+          if (res && res.success) {
+            toast.success('Cập nhật bài viết thành công!');
+            closeModal();
+            fetchArticles();
+          } else {
+            toast.error(res?.error || 'Cập nhật bài viết thất bại.');
+          }
         } else {
-          toast.error(res?.error || 'Cập nhật bài viết thất bại.');
+          // Create
+          const res = await blogApi.create(payload);
+          if (res && res.success) {
+            toast.success('Tạo bài viết mới thành công!');
+            closeModal();
+            fetchArticles();
+          } else {
+            toast.error(res?.error || 'Tạo bài viết thất bại.');
+          }
         }
-      } else {
-        // Create
-        const res = await blogApi.create(payload);
-        if (res && res.success) {
-          toast.success('Tạo bài viết mới thành công!');
-          closeModal();
-          fetchArticles();
-        } else {
-          toast.error(res?.error || 'Tạo bài viết thất bại.');
-        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || 'Có lỗi xảy ra khi lưu bài viết.');
+      } finally {
+        setFormSubmitLoading(false);
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Có lỗi xảy ra khi lưu bài viết.');
-    } finally {
-      setFormSubmitLoading(false);
-    }
+    });
   };
 
   const handleDelete = async (id: string, title: string) => {
@@ -208,17 +214,20 @@ const ArticleManagement: React.FC = () => {
       return;
     }
 
-    try {
-      const res = await blogApi.delete(id);
-      if (res && res.success) {
-        toast.success('Xóa bài viết thành công!');
-        fetchArticles();
-      } else {
-        toast.error(res?.error || 'Xóa bài viết thất bại.');
+    await runWithLock(`admin-article-delete-${id}`, async () => {
+      try {
+        const res = await blogApi.delete(id);
+        if (res && res.success) {
+          toast.success('Xóa bài viết thành công!');
+          fetchArticles();
+        } else {
+          toast.error(res?.error || 'Xóa bài viết thất bại.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || 'Có lỗi xảy ra khi xóa bài viết.');
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Có lỗi xảy ra khi xóa bài viết.');
-    }
+    });
   };
 
   // Filter articles by search and category
@@ -309,9 +318,15 @@ const ArticleManagement: React.FC = () => {
                             <Edit2 size={14} />
                             <span>Sửa</span>
                           </button>
-                          <button onClick={() => handleDelete(article.id, article.title)} className="admin-btn sm danger" title="Xóa bài viết">
+                          <button
+                            type="button"
+                            disabled={isLocked(`admin-article-delete-${article.id}`)}
+                            onClick={() => handleDelete(article.id, article.title)}
+                            className="admin-btn sm danger"
+                            title="Xóa bài viết"
+                          >
                             <Trash2 size={14} />
-                            <span>Xóa</span>
+                            <span>{isLocked(`admin-article-delete-${article.id}`) ? 'Đang xóa...' : 'Xóa'}</span>
                           </button>
                         </div>
                       </td>

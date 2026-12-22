@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { X, Copy, Check, RefreshCw, CheckCircle2, Clock, XCircle, RotateCcw } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { paymentApi } from '../../services/paymentApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import type { TransactionCategory, TransactionDirection } from '../../types/payment.types';
 import {
   formatTransactionDescription,
@@ -73,6 +75,7 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
 }) => {
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
+  const { runWithLock } = useActionLock();
 
   useEffect(() => {
     if (!transaction) return;
@@ -110,34 +113,37 @@ export const TransactionDetailModal: React.FC<TransactionDetailModalProps> = ({
   };
 
   const handleRecheckZaloPay = async () => {
-    if (!transaction.zalopay_order_id || isCheckingStatus) return;
-    try {
-      setIsCheckingStatus(true);
-      const res = await paymentApi.verifyZaloPayOrder(transaction.zalopay_order_id);
-      if (res.success && res.data) {
-        if (res.data.status === 'success') {
-          toast.success(res.data.message || 'Giao dịch đã hoàn tất!');
-          if (onVerified) {
-            await onVerified();
+    if (!transaction.zalopay_order_id) return;
+    await runWithLock(`recheck-zalopay-${transaction.zalopay_order_id}`, async () => {
+      try {
+        setIsCheckingStatus(true);
+        const res = await paymentApi.verifyZaloPayOrder(transaction.zalopay_order_id!);
+        if (res.success && res.data) {
+          if (res.data.status === 'success') {
+            toast.success(res.data.message || 'Giao dịch đã hoàn tất!');
+            if (onVerified) {
+              await onVerified();
+            }
+            onClose();
+          } else if (res.data.status === 'failed') {
+            toast.warning(res.data.message || 'Giao dịch đã thất bại hoặc bị hủy.');
+            if (onVerified) {
+              await onVerified();
+            }
+            onClose();
+          } else {
+            toast.info(res.data.message || 'Giao dịch vẫn đang chờ xử lý trên ZaloPay.');
           }
-          onClose();
-        } else if (res.data.status === 'failed') {
-          toast.warning(res.data.message || 'Giao dịch đã thất bại hoặc bị hủy.');
-          if (onVerified) {
-            await onVerified();
-          }
-          onClose();
         } else {
-          toast.info(res.data.message || 'Giao dịch vẫn đang chờ xử lý trên ZaloPay.');
+          toast.error(res.error || 'Không thể kiểm tra trạng thái giao dịch.');
         }
-      } else {
-        toast.error(res.error || 'Không thể kiểm tra trạng thái giao dịch.');
+      } catch (err) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error('Lỗi kết nối khi kiểm tra trạng thái ZaloPay.');
+      } finally {
+        setIsCheckingStatus(false);
       }
-    } catch {
-      toast.error('Lỗi kết nối khi kiểm tra trạng thái ZaloPay.');
-    } finally {
-      setIsCheckingStatus(false);
-    }
+    });
   };
 
   const statusConfig = {

@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Mail, CheckCircle2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { authApi } from '../services/authApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import { validateRegisterAgreement } from '../services/policyApi';
 import authStorage from '../utils/authStorage';
 import '../styles/AuthPage.css';
@@ -52,6 +54,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   const [googleSignupData, setGoogleSignupData] = useState<{ email: string; fullName: string; googleId: string } | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
+  const { isLocked, runWithLock } = useActionLock();
 
   // Parse URL search params for OAuth responses & verification flags
   useEffect(() => {
@@ -120,32 +123,35 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
       return;
     }
 
-    setIsLoading(true);
-    try {
-      const response = await authApi.login({
-        email: loginIdentifier,
-        password: loginPassword,
-      });
+    await runWithLock('auth-login', async () => {
+      setIsLoading(true);
+      try {
+        const response = await authApi.login({
+          email: loginIdentifier,
+          password: loginPassword,
+        });
 
-      const user = response?.data?.user;
-      const token = response?.data?.access_token;
-      const refreshToken = response?.data?.refresh_token;
-      const role = user?.role || 'student';
-      const fullName = user?.full_name || loginIdentifier.split('@')[0];
+        const user = response?.data?.user;
+        const token = response?.data?.access_token;
+        const refreshToken = response?.data?.refresh_token;
+        const role = user?.role || 'student';
+        const fullName = user?.full_name || loginIdentifier.split('@')[0];
 
-      authStorage.setAuthSession(token, refreshToken, role, fullName);
+        authStorage.setAuthSession(token, refreshToken, role, fullName);
 
-      window.dispatchEvent(new Event('authChange'));
-      toast.success('Đăng nhập thành công!');
+        window.dispatchEvent(new Event('authChange'));
+        toast.success('Đăng nhập thành công!');
 
-      if (role === 'admin') navigate('/admin');
-      else if (role === 'tutor') navigate('/teacher/dashboard');
-      else navigate('/');
-    } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.');
-    } finally {
-      setIsLoading(false);
-    }
+        if (role === 'admin') navigate('/admin');
+        else if (role === 'tutor') navigate('/teacher/dashboard');
+        else navigate('/');
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error(error.response?.data?.error || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.');
+      } finally {
+        setIsLoading(false);
+      }
+    });
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -192,30 +198,33 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
       return;
     }
 
-    setIsLoading(true);
-    try {
-      const response = await authApi.register({
-        email: registerEmail,
-        password: registerPassword,
-        fullName: registerFullName,
-        phone: registerPhone,
-        gender: registerGender,
-        dateOfBirth: registerDateOfBirth,
-        role: registerRole,
-        agreed_terms: true
-      });
+    await runWithLock('auth-register', async () => {
+      setIsLoading(true);
+      try {
+        const response = await authApi.register({
+          email: registerEmail,
+          password: registerPassword,
+          fullName: registerFullName,
+          phone: registerPhone,
+          gender: registerGender,
+          dateOfBirth: registerDateOfBirth,
+          role: registerRole,
+          agreed_terms: true
+        });
 
-      if (response.success) {
-        setRegisteredEmailNotice(registerEmail);
-        toast.success(response.message || 'Đăng ký thành công! Vui lòng kiểm tra email kích hoạt.');
-      } else {
-        toast.error(response.data?.error || 'Đăng ký thất bại. Vui lòng thử lại.');
+        if (response.success) {
+          setRegisteredEmailNotice(registerEmail);
+          toast.success(response.message || 'Đăng ký thành công! Vui lòng kiểm tra email kích hoạt.');
+        } else {
+          toast.error(response.data?.error || 'Đăng ký thất bại. Vui lòng thử lại.');
+        }
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error(error.response?.data?.error || 'Đăng ký thất bại. Vui lòng thử lại.');
+      } finally {
+        setIsLoading(false);
       }
-    } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Đăng ký thất bại. Vui lòng thử lại.');
-    } finally {
-      setIsLoading(false);
-    }
+    });
   };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
@@ -226,16 +235,19 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
       return;
     }
 
-    setIsLoading(true);
-    try {
-      const res = await authApi.forgotPassword(forgotEmail.trim());
-      setForgotSuccessMessage(res.message || 'Đã gửi yêu cầu đặt lại mật khẩu. Vui lòng kiểm tra email của bạn.');
-      toast.success('Đã gửi email khôi phục mật khẩu!');
-    } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Yêu cầu thất bại. Vui lòng thử lại.');
-    } finally {
-      setIsLoading(false);
-    }
+    await runWithLock('auth-forgot', async () => {
+      setIsLoading(true);
+      try {
+        const res = await authApi.forgotPassword(forgotEmail.trim());
+        setForgotSuccessMessage(res.message || 'Đã gửi yêu cầu đặt lại mật khẩu. Vui lòng kiểm tra email của bạn.');
+        toast.success('Đã gửi email khôi phục mật khẩu!');
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error(error.response?.data?.error || 'Yêu cầu thất bại. Vui lòng thử lại.');
+      } finally {
+        setIsLoading(false);
+      }
+    });
   };
 
   const handleGoogleLogin = () => {
@@ -246,35 +258,38 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   const handleCompleteGoogleSignup = async (selectedRole: 'student' | 'tutor') => {
     if (!googleSignupData) return;
 
-    setIsLoading(true);
-    try {
-      const res = await authApi.completeGoogleSignup({
-        email: googleSignupData.email,
-        fullName: googleSignupData.fullName,
-        googleId: googleSignupData.googleId,
-        role: selectedRole
-      });
+    await runWithLock('auth-google-complete', async () => {
+      setIsLoading(true);
+      try {
+        const res = await authApi.completeGoogleSignup({
+          email: googleSignupData.email,
+          fullName: googleSignupData.fullName,
+          googleId: googleSignupData.googleId,
+          role: selectedRole
+        });
 
-      if (res.success) {
-        const user = res.data?.user;
-        const token = res.data?.access_token;
-        const refreshToken = res.data?.refresh_token;
-        const role = user?.role || selectedRole;
-        const fullName = user?.full_name || googleSignupData.fullName;
+        if (res.success) {
+          const user = res.data?.user;
+          const token = res.data?.access_token;
+          const refreshToken = res.data?.refresh_token;
+          const role = user?.role || selectedRole;
+          const fullName = user?.full_name || googleSignupData.fullName;
 
-        authStorage.setAuthSession(token, refreshToken, role, fullName);
-        window.dispatchEvent(new Event('authChange'));
-        setShowGoogleRoleModal(false);
-        toast.success('Đăng ký tài khoản bằng Google thành công!');
+          authStorage.setAuthSession(token, refreshToken, role, fullName);
+          window.dispatchEvent(new Event('authChange'));
+          setShowGoogleRoleModal(false);
+          toast.success('Đăng ký tài khoản bằng Google thành công!');
 
-        if (role === 'tutor') navigate('/teacher/dashboard');
-        else navigate('/');
+          if (role === 'tutor') navigate('/teacher/dashboard');
+          else navigate('/');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Hoàn tất đăng ký Google thất bại.');
+      } finally {
+        setIsLoading(false);
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Hoàn tất đăng ký Google thất bại.');
-    } finally {
-      setIsLoading(false);
-    }
+    });
   };
 
   return (
@@ -677,23 +692,29 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
             </p>
 
             <div className="role-options-grid">
-              <div
+              <button
+                type="button"
                 className="role-option-card"
+                disabled={isLoading || isLocked('auth-google-complete')}
                 onClick={() => handleCompleteGoogleSignup('student')}
+                style={{ opacity: isLoading || isLocked('auth-google-complete') ? 0.65 : 1, cursor: isLoading || isLocked('auth-google-complete') ? 'not-allowed' : 'pointer' }}
               >
                 <div className="role-option-icon">🎓</div>
-                <div className="role-option-label">Học Viên</div>
+                <div className="role-option-label">{isLocked('auth-google-complete') ? 'Đang xử lý...' : 'Học Viên'}</div>
                 <span style={{ fontSize: '12px', color: '#6b7280' }}>Tìm kiếm gia sư & khóa học</span>
-              </div>
+              </button>
 
-              <div
+              <button
+                type="button"
                 className="role-option-card"
+                disabled={isLoading || isLocked('auth-google-complete')}
                 onClick={() => handleCompleteGoogleSignup('tutor')}
+                style={{ opacity: isLoading || isLocked('auth-google-complete') ? 0.65 : 1, cursor: isLoading || isLocked('auth-google-complete') ? 'not-allowed' : 'pointer' }}
               >
                 <div className="role-option-icon">👨‍🏫</div>
-                <div className="role-option-label">Gia Sư</div>
+                <div className="role-option-label">{isLocked('auth-google-complete') ? 'Đang xử lý...' : 'Gia Sư'}</div>
                 <span style={{ fontSize: '12px', color: '#6b7280' }}>Tạo khóa học & giảng dạy</span>
-              </div>
+              </button>
             </div>
 
             <button

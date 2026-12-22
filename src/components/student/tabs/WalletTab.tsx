@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Wallet, CreditCard, DollarSign, RefreshCw, Sparkles, Eye } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { paymentApi } from '../../../services/paymentApi';
+import { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import type { PaymentGatewayConfig } from '../../../types/payment.types';
 import {
   TransactionDetailModal,
@@ -90,6 +92,7 @@ export const WalletTab: React.FC<WalletTabProps> = ({
   const [depositMode, setDepositMode] = useState<DepositTabMode>('zalopay');
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewayConfig>(DEFAULT_CONFIG);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const { runWithLock } = useActionLock();
   const [selectedTx, setSelectedTx] = useState<{
     tx: WalletTransactionDetailItem;
     isExpense: boolean;
@@ -144,45 +147,49 @@ export const WalletTab: React.FC<WalletTabProps> = ({
       return;
     }
 
-    if (depositMode === 'zalopay') {
+    await runWithLock('student-wallet-deposit', async () => {
+      if (depositMode === 'zalopay') {
+        try {
+          setIsSubmitting(true);
+          const res = await paymentApi.createZaloPayOrder({
+            purpose: 'wallet_deposit',
+            amount: depositAmount,
+          });
+          if (res.success && res.data?.orderUrl) {
+            toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
+            window.location.href = res.data.orderUrl;
+            return;
+          }
+          toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
+        } catch (err: unknown) {
+          if (isDuplicateRequestError(err)) return;
+          const msg =
+            typeof err === 'object' && err !== null && 'response' in err
+              ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
+              : undefined;
+          toast.error(msg || 'Không thể kết nối tới cổng ZaloPay.');
+        } finally {
+          setIsSubmitting(false);
+        }
+        return;
+      }
+
+      // Nạp trực tiếp vào ví nội bộ
       try {
         setIsSubmitting(true);
-        const res = await paymentApi.createZaloPayOrder({
-          purpose: 'wallet_deposit',
-          amount: depositAmount,
-        });
-        if (res.success && res.data?.orderUrl) {
-          toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
-          window.location.href = res.data.orderUrl;
-          return;
+        const success = await onDeposit(depositAmount);
+        if (success) {
+          toast.success(`Đã nạp thành công ${formatPrice(depositAmount)} vào ví!`);
+          setDepositAmountText('');
         }
-        toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
       } catch (err: unknown) {
-        const msg =
-          typeof err === 'object' && err !== null && 'response' in err
-            ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-            : undefined;
-        toast.error(msg || 'Không thể kết nối tới cổng ZaloPay.');
+        if (isDuplicateRequestError(err)) return;
+        console.error(err);
+        toast.error('Nạp tiền thất bại.');
       } finally {
         setIsSubmitting(false);
       }
-      return;
-    }
-
-    // Nạp trực tiếp vào ví nội bộ
-    try {
-      setIsSubmitting(true);
-      const success = await onDeposit(depositAmount);
-      if (success) {
-        toast.success(`Đã nạp thành công ${formatPrice(depositAmount)} vào ví!`);
-        setDepositAmountText('');
-      }
-    } catch (err: unknown) {
-      console.error(err);
-      toast.error('Nạp tiền thất bại.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   return (

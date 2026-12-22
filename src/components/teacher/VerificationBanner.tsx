@@ -34,6 +34,7 @@ export const VerificationBanner: React.FC<VerificationBannerProps> = ({
   }
 
   if (status === 'rejected') {
+    const trimmedReason = reason?.trim();
     return (
       <div className="verification-banner rejected">
         <div className="banner-left">
@@ -43,12 +44,24 @@ export const VerificationBanner: React.FC<VerificationBannerProps> = ({
           <div>
             <div className="banner-title rejected">
               Hồ sơ Xét duyệt Chưa Đạt Yêu Cầu
+              <span className="banner-tag" style={{ background: '#e11d48' }}>BỊ TỪ CHỐI</span>
             </div>
             <div className="banner-desc rejected">
-              Admin đã từ chối hồ sơ của bạn. Vui lòng cập nhật lại tiểu sử hoặc tải lên bổ sung các chứng chỉ/bằng cấp hợp lệ để yêu cầu duyệt lại.
-              {reason && (
-                <div style={{ marginTop: '6px', fontWeight: 600, color: '#ef4444' }}>
-                  Lý do từ chối: {reason}
+              Admin đã từ chối hồ sơ của bạn. Vui lòng cập nhật lại thông tin hồ sơ hoặc bổ sung giấy tờ/chứng chỉ hợp lệ để yêu cầu duyệt lại.
+              {trimmedReason && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(255, 255, 255, 0.78)',
+                    border: '1px solid #fda4af',
+                    color: '#9f1239',
+                    fontWeight: 600,
+                    whiteSpace: 'pre-line',
+                  }}
+                >
+                  Lý do từ chối của Admin: {trimmedReason}
                 </div>
               )}
             </div>

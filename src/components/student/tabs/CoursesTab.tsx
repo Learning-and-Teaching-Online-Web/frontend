@@ -4,6 +4,8 @@ import { BookOpen, Clock, Star, Check, PlayCircle, Radio, CreditCard } from 'luc
 import { toast } from 'react-toastify';
 import type { EnrolledCourse } from '../../../data/mockStudentData';
 import { paymentApi } from '../../../services/paymentApi';
+import { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import ReviewModal from '../ReviewModal';
 import {
   countCoursesByType,
@@ -31,6 +33,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [reviewedCourseIds, setReviewedCourseIds] = useState<Set<string>>(new Set());
   const [payingZaloPayBookingId, setPayingZaloPayBookingId] = useState<string | null>(null);
   const [zalopayEnabled, setZalopayEnabled] = useState<boolean>(true);
+  const { isLocked, runWithLock } = useActionLock();
 
   useEffect(() => {
     let active = true;
@@ -50,27 +53,30 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   }, []);
 
   const handlePayCourseViaZaloPay = async (bookingId: string) => {
-    try {
-      setPayingZaloPayBookingId(bookingId);
-      const res = await paymentApi.createZaloPayOrder({
-        purpose: 'course_booking',
-        bookingId,
-      });
-      if (res.success && res.data?.orderUrl) {
-        toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
-        window.location.href = res.data.orderUrl;
-        return;
+    await runWithLock(`pay-course-${bookingId}`, async () => {
+      try {
+        setPayingZaloPayBookingId(bookingId);
+        const res = await paymentApi.createZaloPayOrder({
+          purpose: 'course_booking',
+          bookingId,
+        });
+        if (res.success && res.data?.orderUrl) {
+          toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
+          window.location.href = res.data.orderUrl;
+          return;
+        }
+        toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        const msg =
+          typeof err === 'object' && err !== null && 'response' in err
+            ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
+            : undefined;
+        toast.error(msg || 'Không thể kết nối tới cổng ZaloPay.');
+      } finally {
+        setPayingZaloPayBookingId(null);
       }
-      toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
-    } catch (err: unknown) {
-      const msg =
-        typeof err === 'object' && err !== null && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : undefined;
-      toast.error(msg || 'Không thể kết nối tới cổng ZaloPay.');
-    } finally {
-      setPayingZaloPayBookingId(null);
-    }
+    });
   };
 
   const videoCount = useMemo(() => countCoursesByType(enrolledCourses, 'video'), [enrolledCourses]);
@@ -211,10 +217,16 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                       {isUnpaid && onPay && (
                         <>
                           <button
-                            onClick={async () => {
-                              if (course.booking_id && window.confirm(`Bạn xác nhận thanh toán học phí bằng Ví nội bộ cho khóa học "${course.title}"?`)) {
-                                await onPay(course.booking_id);
+                            type="button"
+                            disabled={Boolean(course.booking_id && isLocked(`pay-course-${course.booking_id}`))}
+                            onClick={() => {
+                              if (!course.booking_id) return;
+                              if (!window.confirm(`Bạn xác nhận thanh toán học phí bằng Ví nội bộ cho khóa học "${course.title}"?`)) {
+                                return;
                               }
+                              void runWithLock(`pay-course-${course.booking_id}`, async () => {
+                                await onPay(course.booking_id!);
+                              });
                             }}
                             style={{
                               padding: '6px 12px',
@@ -224,18 +236,19 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                               border: 'none',
                               fontSize: '13px',
                               fontWeight: 700,
-                              cursor: 'pointer',
+                              cursor: course.booking_id && isLocked(`pay-course-${course.booking_id}`) ? 'not-allowed' : 'pointer',
+                              opacity: course.booking_id && isLocked(`pay-course-${course.booking_id}`) ? 0.65 : 1,
                               display: 'inline-flex',
                               alignItems: 'center',
                               boxShadow: '0 4px 12px rgba(249, 115, 22, 0.3)'
                             }}
                           >
-                            Thanh toán Ví
+                            {course.booking_id && isLocked(`pay-course-${course.booking_id}`) ? 'Đang xử lý...' : 'Thanh toán Ví'}
                           </button>
                           {course.booking_id && zalopayEnabled && (
                             <button
                               type="button"
-                              disabled={payingZaloPayBookingId === course.booking_id}
+                              disabled={payingZaloPayBookingId === course.booking_id || isLocked(`pay-course-${course.booking_id}`)}
                               onClick={() => void handlePayCourseViaZaloPay(course.booking_id!)}
                               style={{
                                 padding: '6px 12px',
@@ -245,7 +258,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                                 border: 'none',
                                 fontSize: '13px',
                                 fontWeight: 700,
-                                cursor: payingZaloPayBookingId === course.booking_id ? 'not-allowed' : 'pointer',
+                                cursor: payingZaloPayBookingId === course.booking_id || isLocked(`pay-course-${course.booking_id}`) ? 'not-allowed' : 'pointer',
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '5px',

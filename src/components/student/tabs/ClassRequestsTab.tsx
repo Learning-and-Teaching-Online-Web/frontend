@@ -17,7 +17,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { toast } from 'react-toastify';
-import axiosClient from '../../../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import { formatGradeLevel } from '../../../utils/formatters';
 import {
   canStudentSubmitEscrowPayment,
@@ -151,6 +152,7 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPriceVal, setEditPriceVal] = useState<string>('');
   const [updating, setUpdating] = useState<boolean>(false);
+  const { runWithLock } = useActionLock();
   const [refundModalItem, setRefundModalItem] = useState<StudentClassRequest | null>(null);
   const [refundReason, setRefundReason] = useState<string>('');
   const [editClassModalItem, setEditClassModalItem] = useState<StudentClassRequest | null>(null);
@@ -356,18 +358,21 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
   };
 
   const handlePayTuition = async (requestId: string) => {
-    try {
-      setUpdating(true);
-      const res = await axiosClient.post(`/class-requests/${requestId}/pay-tuition`);
-      toast.success(res.data.message || 'Thanh toán học phí tháng đầu thành công!');
-      onRefresh();
-    } catch (err: any) {
-      console.error('Error paying tuition:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi thanh toán học phí.');
-      onRefresh();
-    } finally {
-      setUpdating(false);
-    }
+    await runWithLock(`student-pay-tuition-${requestId}`, async () => {
+      try {
+        setUpdating(true);
+        const res = await axiosClient.post(`/class-requests/${requestId}/pay-tuition`);
+        toast.success(res.data.message || 'Thanh toán học phí tháng đầu thành công!');
+        onRefresh();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error paying tuition:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi thanh toán học phí.');
+        onRefresh();
+      } finally {
+        setUpdating(false);
+      }
+    });
   };
 
   const handleCancelStudentPayment = async (requestId: string) => {
@@ -375,17 +380,20 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
       return;
     }
 
-    try {
-      setUpdating(true);
-      const res = await axiosClient.post(`/class-requests/${requestId}/cancel-student-payment`);
-      toast.success(res.data.message || 'Đã từ chối nhận lớp thành công!');
-      onRefresh();
-    } catch (err: any) {
-      console.error('Error cancelling student payment:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi từ chối nhận lớp.');
-    } finally {
-      setUpdating(false);
-    }
+    await runWithLock(`student-cancel-payment-${requestId}`, async () => {
+      try {
+        setUpdating(true);
+        const res = await axiosClient.post(`/class-requests/${requestId}/cancel-student-payment`);
+        toast.success(res.data.message || 'Đã từ chối nhận lớp thành công!');
+        onRefresh();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error cancelling student payment:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi từ chối nhận lớp.');
+      } finally {
+        setUpdating(false);
+      }
+    });
   };
 
   const handleStartEditPrice = (req: StudentClassRequest) => {
@@ -400,20 +408,23 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
       return;
     }
 
-    try {
-      setUpdating(true);
-      const res = await axiosClient.patch(`/class-requests/my-requests/${requestId}`, {
-        desired_price: num
-      });
-      toast.success(res.data.message || 'Cập nhật mức học phí thành công!');
-      setEditingId(null);
-      onRefresh();
-    } catch (err: any) {
-      console.error('Error updating request price:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi cập nhật số tiền.');
-    } finally {
-      setUpdating(false);
-    }
+    await runWithLock(`student-save-price-${requestId}`, async () => {
+      try {
+        setUpdating(true);
+        const res = await axiosClient.patch(`/class-requests/my-requests/${requestId}`, {
+          desired_price: num
+        });
+        toast.success(res.data.message || 'Cập nhật mức học phí thành công!');
+        setEditingId(null);
+        onRefresh();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error updating request price:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi cập nhật số tiền.');
+      } finally {
+        setUpdating(false);
+      }
+    });
   };
 
   const handleCancelRequest = async (requestId: string) => {
@@ -421,19 +432,22 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
       return;
     }
 
-    try {
-      setUpdating(true);
-      const res = await axiosClient.patch(`/class-requests/my-requests/${requestId}`, {
-        status: 'CANCELLED'
-      });
-      toast.success(res.data.message || 'Đã hủy yêu cầu tìm gia sư.');
-      onRefresh();
-    } catch (err: any) {
-      console.error('Error cancelling request:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi hủy yêu cầu.');
-    } finally {
-      setUpdating(false);
-    }
+    await runWithLock(`student-cancel-request-${requestId}`, async () => {
+      try {
+        setUpdating(true);
+        const res = await axiosClient.patch(`/class-requests/my-requests/${requestId}`, {
+          status: 'CANCELLED'
+        });
+        toast.success(res.data.message || 'Đã hủy yêu cầu tìm gia sư.');
+        onRefresh();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error cancelling request:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi hủy yêu cầu.');
+      } finally {
+        setUpdating(false);
+      }
+    });
   };
 
   const handleSubmitRefundTicket = async () => {
@@ -443,21 +457,24 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
       return;
     }
 
-    try {
-      setUpdating(true);
-      const res = await axiosClient.post(`/class-requests/offline-classes/${refundModalItem.class_id}/refund-tickets`, {
-        reason: refundReason
-      });
-      toast.success(res.data.message || 'Đã gửi yêu cầu hủy lớp đến Admin.');
-      setRefundModalItem(null);
-      setRefundReason('');
-      onRefresh();
-    } catch (err: any) {
-      console.error('Error submitting refund ticket:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi gửi yêu cầu.');
-    } finally {
-      setUpdating(false);
-    }
+    await runWithLock(`student-refund-ticket-${refundModalItem.class_id}`, async () => {
+      try {
+        setUpdating(true);
+        const res = await axiosClient.post(`/class-requests/offline-classes/${refundModalItem.class_id}/refund-tickets`, {
+          reason: refundReason
+        });
+        toast.success(res.data.message || 'Đã gửi yêu cầu hủy lớp đến Admin.');
+        setRefundModalItem(null);
+        setRefundReason('');
+        onRefresh();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error submitting refund ticket:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi gửi yêu cầu.');
+      } finally {
+        setUpdating(false);
+      }
+    });
   };
 
   return (

@@ -2,6 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { User, Calendar, MessageCircle, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Facebook, Twitter, Instagram, Youtube, Compass, LogIn, Trash2 } from 'lucide-react';
 import { blogApi } from '../services/blogApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import authStorage from '../utils/authStorage';
 import { renderBlogIllustration } from './BlogList';
 import '../styles/Blog.css';
@@ -63,6 +65,7 @@ const BlogDetail: React.FC = () => {
   // Comment form states
   const [commentText, setCommentText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { isLocked, runWithLock } = useActionLock();
 
   // Status Alerts
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -108,36 +111,42 @@ const BlogDetail: React.FC = () => {
       return;
     }
 
-    try {
-      setIsSubmitting(true);
-      const res = await blogApi.createComment(article.id, commentText.trim());
-      if (res && res.success) {
-        setSuccessMsg('Đăng bình luận thành công!');
-        setCommentText('');
-        fetchComments(article.id);
-      } else {
-        setErrorMsg(res?.error || 'Không thể đăng bình luận.');
+    await runWithLock('blog-comment-submit', async () => {
+      try {
+        setIsSubmitting(true);
+        const res = await blogApi.createComment(article.id, commentText.trim());
+        if (res && res.success) {
+          setSuccessMsg('Đăng bình luận thành công!');
+          setCommentText('');
+          fetchComments(article.id);
+        } else {
+          setErrorMsg(res?.error || 'Không thể đăng bình luận.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error submitting comment:', err);
+        const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.';
+        setErrorMsg(msg);
+      } finally {
+        setIsSubmitting(false);
       }
-    } catch (err: any) {
-      console.error('Error submitting comment:', err);
-      const msg = err.response?.data?.error || 'Có lỗi xảy ra khi gửi bình luận.';
-      setErrorMsg(msg);
-    } finally {
-      setIsSubmitting(false);
-    }
+    });
   };
 
   const handleDeleteComment = async (commentId: string) => {
     if (!window.confirm('Bạn có chắc muốn xóa bình luận này không?')) return;
-    try {
-      const res = await blogApi.deleteComment(commentId);
-      if (res && res.success) {
-        setCommentsList(prev => prev.filter(c => c.comment_id !== commentId));
+    await runWithLock(`blog-delete-comment-${commentId}`, async () => {
+      try {
+        const res = await blogApi.deleteComment(commentId);
+        if (res && res.success) {
+          setCommentsList(prev => prev.filter(c => c.comment_id !== commentId));
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error deleting comment:', err);
+        alert(err.response?.data?.error || 'Không thể xóa bình luận.');
       }
-    } catch (err: any) {
-      console.error('Error deleting comment:', err);
-      alert(err.response?.data?.error || 'Không thể xóa bình luận.');
-    }
+    });
   };
 
   if (isLoading) {
@@ -305,12 +314,14 @@ const BlogDetail: React.FC = () => {
                             </span>
                             
                             {(authStorage.getUserRole() === 'admin') && (
-                              <span 
-                                style={{ color: '#ef4444', fontSize: '13px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              <button
+                                type="button"
+                                disabled={isLocked(`blog-delete-comment-${comment.comment_id}`)}
+                                style={{ background: 'none', border: 'none', padding: 0, color: '#ef4444', fontSize: '13px', cursor: isLocked(`blog-delete-comment-${comment.comment_id}`) ? 'not-allowed' : 'pointer', opacity: isLocked(`blog-delete-comment-${comment.comment_id}`) ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                 onClick={() => handleDeleteComment(comment.comment_id)}
                               >
-                                <Trash2 size={13} /> Xóa
-                              </span>
+                                <Trash2 size={13} /> {isLocked(`blog-delete-comment-${comment.comment_id}`) ? 'Đang xóa...' : 'Xóa'}
+                              </button>
                             )}
                           </div>
                         </div>

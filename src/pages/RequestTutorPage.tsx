@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import axiosClient from '../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import authApi from '../services/authApi';
 import authStorage from '../utils/authStorage';
 import { toast } from 'react-toastify';
@@ -59,6 +60,7 @@ const RequestTutorPage: React.FC = () => {
   // Bản nháp do chatbox tư vấn gửi sang (có thể không có). Người dùng tự kiểm tra rồi bấm gửi.
   const [prefill] = useState(() => mapDraftToFormData(readDraftFromLocationState(location.state)));
   const [submitting, setSubmitting] = useState(false);
+  const { runWithLock } = useActionLock();
 
   const isAuthenticated = authStorage.isAuthenticated();
   const userRole = authStorage.getUserRole();
@@ -275,27 +277,30 @@ const RequestTutorPage: React.FC = () => {
       return;
     }
 
-    setSubmitting(true);
+    await runWithLock('request-tutor-submit', async () => {
+      setSubmitting(true);
 
-    try {
-      const payload = {
-        ...formData,
-        desired_price: parseInputNumber(formData.desired_price),
-        num_students: Number(formData.num_students) || 1,
-        sessions_per_week: Number(formData.sessions_per_week) || 2,
-      };
+      try {
+        const payload = {
+          ...formData,
+          desired_price: parseInputNumber(formData.desired_price),
+          num_students: Number(formData.num_students) || 1,
+          sessions_per_week: Number(formData.sessions_per_week) || 2,
+        };
 
-      const res = await axiosClient.post('/class-requests', payload);
-      toast.success(res.data.message || 'Đăng ký tìm gia sư thành công!');
+        const res = await axiosClient.post('/class-requests', payload);
+        toast.success(res.data.message || 'Đăng ký tìm gia sư thành công!');
 
-      navigate('/lop-hoc-moi');
-    } catch (err: any) {
-      console.error('Error submitting request:', err);
-      const errMsg = err.response?.data?.message || err.response?.data?.error || err.message || 'Có lỗi xảy ra khi đăng ký tìm gia sư.';
-      toast.error(errMsg);
-    } finally {
-      setSubmitting(false);
-    }
+        navigate('/lop-hoc-moi');
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error submitting request:', err);
+        const errMsg = err.response?.data?.message || err.response?.data?.error || err.message || 'Có lỗi xảy ra khi đăng ký tìm gia sư.';
+        toast.error(errMsg);
+      } finally {
+        setSubmitting(false);
+      }
+    });
   };
 
 

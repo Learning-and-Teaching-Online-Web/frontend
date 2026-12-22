@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { Search, UserCheck, UserX, Eye, X } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { formatGradeLevel } from '../../utils/formatters';
@@ -49,6 +51,7 @@ const UserManagement: React.FC = () => {
   const [role, setRole] = useState('');
   const [status, setStatus] = useState('');
   const [selectedUser, setSelectedUser] = useState<UserItem | null>(null);
+  const { isLocked, runWithLock } = useActionLock();
 
   const handleOpenCertFile = (fileUrl: string) => {
     if (!fileUrl) return;
@@ -115,20 +118,23 @@ const UserManagement: React.FC = () => {
       return;
     }
     const newStatus = user.status === 'active' ? 'suspended' : 'active';
-    try {
-      const response = await adminApi.updateUserStatus(user.user_id, newStatus);
-      if (response.success) {
-        toast.success(`Cập nhật trạng thái tài khoản ${user.full_name} thành công!`);
-        if (selectedUser?.user_id === user.user_id) {
-          setSelectedUser({ ...selectedUser, status: newStatus });
+    await runWithLock(`user-status-${user.user_id}`, async () => {
+      try {
+        const response = await adminApi.updateUserStatus(user.user_id, newStatus);
+        if (response.success) {
+          toast.success(`Cập nhật trạng thái tài khoản ${user.full_name} thành công!`);
+          if (selectedUser?.user_id === user.user_id) {
+            setSelectedUser({ ...selectedUser, status: newStatus });
+          }
+          fetchUsers();
+        } else {
+          toast.error(response.error || 'Lỗi cập nhật trạng thái.');
         }
-        fetchUsers();
-      } else {
-        toast.error(response.error || 'Lỗi cập nhật trạng thái.');
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error('Lỗi kết nối máy chủ.');
       }
-    } catch (error: any) {
-      toast.error('Lỗi kết nối máy chủ.');
-    }
+    });
   };
 
   const handleChangeRole = async (userId: string, newRole: 'student' | 'tutor' | 'admin') => {
@@ -137,17 +143,20 @@ const UserManagement: React.FC = () => {
       toast.warning('Không thể thay đổi vai trò của tài khoản Quản trị viên!');
       return;
     }
-    try {
-      const response = await adminApi.updateUserRole(userId, newRole);
-      if (response.success) {
-        toast.success('Phân quyền người dùng thành công!');
-        fetchUsers();
-      } else {
-        toast.error(response.error || 'Lỗi phân quyền người dùng.');
+    await runWithLock(`user-role-${userId}`, async () => {
+      try {
+        const response = await adminApi.updateUserRole(userId, newRole);
+        if (response.success) {
+          toast.success('Phân quyền người dùng thành công!');
+          fetchUsers();
+        } else {
+          toast.error(response.error || 'Lỗi phân quyền người dùng.');
+        }
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error('Lỗi kết nối máy chủ.');
       }
-    } catch (error: any) {
-      toast.error('Lỗi kết nối máy chủ.');
-    }
+    });
   };
 
   const totalPages = Math.ceil(total / limit);
@@ -231,6 +240,7 @@ const UserManagement: React.FC = () => {
                         ) : (
                           <select
                             value={user.role}
+                            disabled={isLocked(`user-role-${user.user_id}`)}
                             onChange={(e) => handleChangeRole(user.user_id, e.target.value as any)}
                             style={{
                               backgroundColor: 'rgba(22, 28, 45, 0.9)',
@@ -284,13 +294,15 @@ const UserManagement: React.FC = () => {
                             </span>
                           ) : (
                             <button
+                              type="button"
+                              disabled={isLocked(`user-status-${user.user_id}`)}
                               onClick={() => handleToggleStatus(user)}
                               className={`admin-btn sm ${user.status === 'active' ? 'danger' : 'success'}`}
                               title={user.status === 'active' ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
                               style={{ minWidth: '85px', justifyContent: 'center' }}
                             >
                               {user.status === 'active' ? <UserX size={14} /> : <UserCheck size={14} />}
-                              <span>{user.status === 'active' ? 'Khóa' : 'Mở khóa'}</span>
+                              <span>{isLocked(`user-status-${user.user_id}`) ? '...' : user.status === 'active' ? 'Khóa' : 'Mở khóa'}</span>
                             </button>
                           )}
                         </div>

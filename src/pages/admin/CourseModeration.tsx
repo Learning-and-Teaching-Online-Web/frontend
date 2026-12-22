@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { adminApi } from '../../services/adminApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import {
   Search,
   Eye,
@@ -129,6 +131,7 @@ const CourseModeration: React.FC = () => {
   const [reviewModalLesson, setReviewModalLesson] = useState<CourseLessonAdminItem | null>(null);
   const [rejectionReasonDraft, setRejectionReasonDraft] = useState('');
   const [isReviewSubmitting, setIsReviewSubmitting] = useState(false);
+  const { isLocked, runWithLock } = useActionLock();
 
   const fetchCourses = async () => {
     setLoading(true);
@@ -204,20 +207,23 @@ const CourseModeration: React.FC = () => {
   };
 
   const handleChangeStatus = async (courseId: string, newStatus: 'draft' | 'published' | 'hidden' | 'archived') => {
-    try {
-      const response = await adminApi.updateCourseStatus(courseId, newStatus);
-      if (response.success) {
-        toast.success('Đã cập nhật trạng thái khóa học thành công!');
-        if (selectedCourse?.course_id === courseId) {
-          setSelectedCourse({ ...selectedCourse, status: newStatus });
+    await runWithLock(`course-status-${courseId}`, async () => {
+      try {
+        const response = await adminApi.updateCourseStatus(courseId, newStatus);
+        if (response.success) {
+          toast.success('Đã cập nhật trạng thái khóa học thành công!');
+          if (selectedCourse?.course_id === courseId) {
+            setSelectedCourse({ ...selectedCourse, status: newStatus });
+          }
+          fetchCourses();
+        } else {
+          toast.error(response.error || 'Lỗi cập nhật trạng thái.');
         }
-        fetchCourses();
-      } else {
-        toast.error(response.error || 'Lỗi cập nhật trạng thái.');
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error(error?.response?.data?.error || 'Lỗi kết nối máy chủ.');
       }
-    } catch (error: any) {
-      toast.error(error?.response?.data?.error || 'Lỗi kết nối máy chủ.');
-    }
+    });
   };
 
   const openLessonReviewModal = (lesson: CourseLessonAdminItem, parentCourse?: CourseItem) => {
@@ -252,31 +258,34 @@ const CourseModeration: React.FC = () => {
       return;
     }
 
-    setIsReviewSubmitting(true);
-    try {
-      const res = await adminApi.reviewLesson(lessonId, decision, reason || undefined);
-      if (res.success) {
-        toast.success(
-          res.message ||
-            (decision === 'approved' ? 'Đã duyệt bài giảng video!' : 'Đã từ chối bài giảng video.')
-        );
-        if (res.course_reverted_to_draft) {
-          toast.warning(
-            'Khóa học Video đã tự động chuyển về Bản nháp do không còn bài giảng nào được duyệt.'
+    await runWithLock(`lesson-review-${lessonId}`, async () => {
+      setIsReviewSubmitting(true);
+      try {
+        const res = await adminApi.reviewLesson(lessonId, decision, reason || undefined);
+        if (res.success) {
+          toast.success(
+            res.message ||
+              (decision === 'approved' ? 'Đã duyệt bài giảng video!' : 'Đã từ chối bài giảng video.')
           );
+          if (res.course_reverted_to_draft) {
+            toast.warning(
+              'Khóa học Video đã tự động chuyển về Bản nháp do không còn bài giảng nào được duyệt.'
+            );
+          }
+          setReviewModalLesson(null);
+          setRejectionReasonDraft('');
+          fetchVideoLessons();
+          fetchCourses();
+        } else {
+          toast.error(res.error || 'Không thể cập nhật kiểm duyệt bài giảng.');
         }
-        setReviewModalLesson(null);
-        setRejectionReasonDraft('');
-        fetchVideoLessons();
-        fetchCourses();
-      } else {
-        toast.error(res.error || 'Không thể cập nhật kiểm duyệt bài giảng.');
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error(error?.response?.data?.error || 'Lỗi khi duyệt bài giảng video.');
+      } finally {
+        setIsReviewSubmitting(false);
       }
-    } catch (error: any) {
-      toast.error(error?.response?.data?.error || 'Lỗi khi duyệt bài giảng video.');
-    } finally {
-      setIsReviewSubmitting(false);
-    }
+    });
   };
 
   const formatPrice = (value: string | number) => {
@@ -433,26 +442,32 @@ const CourseModeration: React.FC = () => {
 
                               {course.status === 'published' ? (
                                 <button
+                                  type="button"
+                                  disabled={isLocked(`course-status-${course.course_id}`)}
                                   onClick={() => handleChangeStatus(course.course_id, 'hidden')}
                                   className="admin-btn sm danger"
                                   title="Ẩn khóa học"
                                   style={{ minWidth: '72px', justifyContent: 'center' }}
                                 >
                                   <EyeOff size={14} />
-                                  <span>Ẩn</span>
+                                  <span>{isLocked(`course-status-${course.course_id}`) ? '...' : 'Ẩn'}</span>
                                 </button>
                               ) : (
                                 <button
+                                  type="button"
+                                  disabled={isLocked(`course-status-${course.course_id}`)}
                                   onClick={() => handleChangeStatus(course.course_id, 'published')}
                                   className="admin-btn sm success"
                                   title="Duyệt công khai khóa học"
                                   style={{ minWidth: '72px', justifyContent: 'center' }}
                                 >
                                   <Eye size={14} />
-                                  <span>Hiện</span>
+                                  <span>{isLocked(`course-status-${course.course_id}`) ? '...' : 'Hiện'}</span>
                                 </button>
                               )}
                               <button
+                                type="button"
+                                disabled={isLocked(`course-status-${course.course_id}`)}
                                 onClick={() => handleChangeStatus(course.course_id, 'archived')}
                                 className="admin-btn sm secondary"
                                 title="Lưu trữ khóa học"

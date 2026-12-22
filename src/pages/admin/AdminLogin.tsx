@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, Mail } from 'lucide-react';
 import { authApi } from '../../services/authApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import authStorage from '../../utils/authStorage';
 import { toast } from 'react-toastify';
 import '../../styles/admin/AdminLogin.css';
@@ -10,6 +12,7 @@ const AdminLogin: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const { runWithLock } = useActionLock();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -19,34 +22,37 @@ const AdminLogin: React.FC = () => {
       return;
     }
 
-    try {
-      setIsLoading(true);
-      const res = await authApi.login({ email, password });
+    await runWithLock('admin-login', async () => {
+      try {
+        setIsLoading(true);
+        const res = await authApi.login({ email, password });
 
-      const user = res.data?.user || res.user;
-      const token = res.data?.access_token || res.access_token;
-      const refreshToken = res.data?.refresh_token || res.refresh_token;
-      const userRole = user?.role;
+        const user = res.data?.user || res.user;
+        const token = res.data?.access_token || res.access_token;
+        const refreshToken = res.data?.refresh_token || res.refresh_token;
+        const userRole = user?.role;
 
-      if (userRole !== 'admin') {
-        toast.error('Tài khoản không có quyền quản trị viên!');
+        if (userRole !== 'admin') {
+          toast.error('Tài khoản không có quyền quản trị viên!');
+          setIsLoading(false);
+          return;
+        }
+
+        const userName = user?.full_name || user?.email?.split('@')[0] || 'Admin';
+
+        // Save admin session in authStorage
+        authStorage.setAuthSession(token, refreshToken, userRole, userName);
+
+        window.dispatchEvent(new Event('authChange'));
+        toast.success('Đăng nhập thành công!');
+        navigate('/admin');
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        toast.error(error?.response?.data?.message || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.');
+      } finally {
         setIsLoading(false);
-        return;
       }
-
-      const userName = user?.full_name || user?.email?.split('@')[0] || 'Admin';
-
-      // Save admin session in authStorage
-      authStorage.setAuthSession(token, refreshToken, userRole, userName);
-
-      window.dispatchEvent(new Event('authChange'));
-      toast.success('Đăng nhập thành công!');
-      navigate('/admin');
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.');
-    } finally {
-      setIsLoading(false);
-    }
+    });
   };
 
   return (

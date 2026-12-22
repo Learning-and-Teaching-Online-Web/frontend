@@ -20,6 +20,8 @@ import {
 import { toast } from 'react-toastify';
 import { courseApi, type SharedLessonQuizSummary } from '../../services/courseApi';
 import { quizApi, type SharedLessonQuizDetail } from '../../services/quizApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { LessonQuizPreviewModal } from './LessonQuizPreviewModal';
 import type {
   CourseLessonItem,
@@ -170,6 +172,7 @@ interface LessonManagementModalProps {
     customFile?: File | null
   ) => Promise<void> | void;
   onSaveLessonSummary?: (e: React.FormEvent) => Promise<void>;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 function formatFileSizeMb(bytes: number): string {
@@ -214,8 +217,10 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
   onOpenLessonSummary,
   onCloseLessonSummary,
   onRegenerateLessonSummary,
-  onSaveLessonSummary
+  onSaveLessonSummary,
+  isActionLocked
 }) => {
+  const { runWithLock } = useActionLock();
   const [sharedQuizzesById, setSharedQuizzesById] = useState<
     Record<string, SharedLessonQuizSummary>
   >({});
@@ -252,80 +257,86 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
 
   const handleRegenerateSharedQuiz = async (les: CourseLessonItem) => {
     const lessonId = les.lesson_id || '';
-    if (!lessonId || regeneratingQuizLessonId === lessonId) return;
-    setRegeneratingQuizLessonId(lessonId);
-    try {
-      const res = await quizApi.regenerateLessonQuiz(lessonId);
-      if (res?.success && res.data) {
-        setSharedQuizzesById((prev) => ({
-          ...prev,
-          [lessonId]: {
-            quiz_id: res.data.quiz_id,
-            lesson_id: lessonId,
-            title: res.data.title,
-            passing_score: res.data.passing_score ?? 5,
-            question_count: res.data.questions?.length ?? 5,
-            generated_by_ai: true,
-            created_at: new Date().toISOString()
+    if (!lessonId) return;
+    await runWithLock(`regen-quiz-${lessonId}`, async () => {
+      setRegeneratingQuizLessonId(lessonId);
+      try {
+        const res = await quizApi.regenerateLessonQuiz(lessonId);
+        if (res?.success && res.data) {
+          setSharedQuizzesById((prev) => ({
+            ...prev,
+            [lessonId]: {
+              quiz_id: res.data.quiz_id,
+              lesson_id: lessonId,
+              title: res.data.title,
+              passing_score: res.data.passing_score ?? 5,
+              question_count: res.data.questions?.length ?? 5,
+              generated_by_ai: true,
+              created_at: new Date().toISOString()
+            }
+          }));
+          if (previewQuizTarget && previewQuizTarget.lessonId === lessonId) {
+            setPreviewQuizTarget({
+              lessonId,
+              lessonTitle: les.title,
+              quiz: res.data
+            });
           }
-        }));
-        if (previewQuizTarget && previewQuizTarget.lessonId === lessonId) {
-          setPreviewQuizTarget({
-            lessonId,
-            lessonTitle: les.title,
-            quiz: res.data
-          });
+          toast.success(`Đã tạo đề Quiz chung cho "${les.title}"!`);
+        } else {
+          toast.error(res?.error || 'Không thể sinh đề Quiz cho bài giảng này.');
         }
-        toast.success(`Đã tạo đề Quiz chung cho "${les.title}"!`);
-      } else {
-        toast.error(res?.error || 'Không thể sinh đề Quiz cho bài giảng này.');
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || 'Lỗi khi tạo đề Quiz chung cho bài giảng.');
+      } finally {
+        setRegeneratingQuizLessonId(null);
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Lỗi khi tạo đề Quiz chung cho bài giảng.');
-    } finally {
-      setRegeneratingQuizLessonId(null);
-    }
+    });
   };
 
   const handleOpenPreviewSharedQuiz = async (les: CourseLessonItem) => {
     const lessonId = les.lesson_id || '';
     if (!lessonId) return;
-    setPreviewQuizTarget({
-      lessonId,
-      lessonTitle: les.title,
-      quiz: null
-    });
-    setIsLoadingPreviewQuiz(true);
-    try {
-      const res = await quizApi.getOrGenerateLessonQuiz(lessonId);
-      if (res?.success && res.data) {
-        setPreviewQuizTarget({
-          lessonId,
-          lessonTitle: les.title,
-          quiz: res.data
-        });
-        setSharedQuizzesById((prev) => ({
-          ...prev,
-          [lessonId]: {
-            quiz_id: res.data.quiz_id,
-            lesson_id: lessonId,
-            title: res.data.title,
-            passing_score: res.data.passing_score ?? 5,
-            question_count: res.data.questions?.length ?? 5,
-            generated_by_ai: Boolean(res.data.generated_by_ai),
-            created_at: prev[lessonId]?.created_at || new Date().toISOString()
-          }
-        }));
-      } else {
-        toast.error(res?.error || 'Không thể tải đề Quiz chung của bài giảng.');
+    await runWithLock(`preview-quiz-${lessonId}`, async () => {
+      setPreviewQuizTarget({
+        lessonId,
+        lessonTitle: les.title,
+        quiz: null
+      });
+      setIsLoadingPreviewQuiz(true);
+      try {
+        const res = await quizApi.getOrGenerateLessonQuiz(lessonId);
+        if (res?.success && res.data) {
+          setPreviewQuizTarget({
+            lessonId,
+            lessonTitle: les.title,
+            quiz: res.data
+          });
+          setSharedQuizzesById((prev) => ({
+            ...prev,
+            [lessonId]: {
+              quiz_id: res.data.quiz_id,
+              lesson_id: lessonId,
+              title: res.data.title,
+              passing_score: res.data.passing_score ?? 5,
+              question_count: res.data.questions?.length ?? 5,
+              generated_by_ai: Boolean(res.data.generated_by_ai),
+              created_at: prev[lessonId]?.created_at || new Date().toISOString()
+            }
+          }));
+        } else {
+          toast.error(res?.error || 'Không thể tải đề Quiz chung của bài giảng.');
+          setPreviewQuizTarget(null);
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || 'Không thể tải đề Quiz chung của bài giảng.');
         setPreviewQuizTarget(null);
+      } finally {
+        setIsLoadingPreviewQuiz(false);
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Không thể tải đề Quiz chung của bài giảng.');
-      setPreviewQuizTarget(null);
-    } finally {
-      setIsLoadingPreviewQuiz(false);
-    }
+    });
   };
 
   if (!isOpen || !selectedCourse) return null;
@@ -682,12 +693,13 @@ export const LessonManagementModal: React.FC<LessonManagementModalProps> = ({
                           </button>
                           <button
                             type="button"
+                            disabled={Boolean(isActionLocked?.(`delete-lesson-${id}`))}
                             onClick={() => handleDeleteLesson(id, les.title)}
                             className="btn-action-danger"
                             style={{ padding: '5px 10px', fontSize: '12px' }}
                             title="Xóa bài giảng này"
                           >
-                            <Trash2 size={13} /> Xóa
+                            <Trash2 size={13} /> {isActionLocked?.(`delete-lesson-${id}`) ? 'Đang xóa...' : 'Xóa'}
                           </button>
                         </div>
                       </div>

@@ -9,14 +9,17 @@ interface ProfileTabProps {
   openAddCertModal: () => void;
   handleDeleteCert: (certId: string, title: string) => Promise<void>;
   formatVND?: (n: number) => string;
+  isActionLocked?: (key?: string) => boolean;
 }
 
 export const ProfileTab: React.FC<ProfileTabProps> = ({
   tutorProfile,
   handleUpdateProfileSubmit,
   openAddCertModal,
-  handleDeleteCert
+  handleDeleteCert,
+  isActionLocked,
 }) => {
+  const [isReadingFile, setIsReadingFile] = useState(false);
   // Form fields aligned 100% with DB TutorProfile model
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -118,6 +121,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
   const onSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadingFile || isActionLocked?.('profile-submit')) return;
 
     const payload: any = {
       fullName,
@@ -194,10 +198,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     onChange={(e) => {
                       const file = e.target.files ? e.target.files[0] : null;
                       if (file) {
+                        setIsReadingFile(true);
                         const reader = new FileReader();
                         reader.onload = () => {
                           setAvatarBase64(reader.result as string);
+                          setIsReadingFile(false);
                         };
+                        reader.onerror = () => setIsReadingFile(false);
                         reader.readAsDataURL(file);
                       }
                     }}
@@ -244,10 +251,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     onChange={(e) => {
                       const file = e.target.files ? e.target.files[0] : null;
                       if (file) {
+                        setIsReadingFile(true);
                         const reader = new FileReader();
                         reader.onload = () => {
                           setIdCardFrontBase64(reader.result as string);
+                          setIsReadingFile(false);
                         };
+                        reader.onerror = () => setIsReadingFile(false);
                         reader.readAsDataURL(file);
                       }
                     }}
@@ -517,8 +527,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
-            <button type="submit" className="btn-primary-db">
-              <Save size={16} /> Lưu thay đổi hồ sơ
+            <button
+              type="submit"
+              className="btn-primary-db"
+              disabled={isReadingFile || Boolean(isActionLocked?.('profile-submit'))}
+            >
+              <Save size={16} />{' '}
+              {isReadingFile
+                ? 'Đang đọc tệp...'
+                : isActionLocked?.('profile-submit')
+                  ? 'Đang xử lý...'
+                  : 'Lưu thay đổi hồ sơ'}
             </button>
           </div>
         </form>
@@ -597,9 +616,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       <button
                         className="btn-action-danger"
                         style={{ padding: '6px 12px', fontSize: '12px' }}
+                        disabled={Boolean(isActionLocked?.(`delete-cert-${cert.cert_id}`))}
                         onClick={() => handleDeleteCert(cert.cert_id, cert.title)}
                       >
-                        <Trash2 size={13} /> Xóa
+                        <Trash2 size={13} />{' '}
+                        {isActionLocked?.(`delete-cert-${cert.cert_id}`) ? 'Đang xóa...' : 'Xóa'}
                       </button>
                     </div>
                   </td>

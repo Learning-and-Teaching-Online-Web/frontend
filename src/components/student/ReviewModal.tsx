@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Star, X, MessageSquare, Send } from 'lucide-react';
 import { reviewApi } from '../../services/reviewApi';
+import { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { toast } from 'react-toastify';
 
 interface ReviewModalProps {
@@ -32,6 +34,7 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
   const [punctuality, setPunctuality] = useState<number>(5);
   const [comment, setComment] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
+  const { runWithLock } = useActionLock();
 
   if (!isOpen) return null;
 
@@ -50,30 +53,33 @@ export const ReviewModal: React.FC<ReviewModalProps> = ({
       return;
     }
 
-    setLoading(true);
-    try {
-      const response = await reviewApi.createReview({
-        booking_id: bookingId,
-        rating,
-        professionalism,
-        communication,
-        punctuality,
-        comment: comment.trim() || undefined
-      });
+    await runWithLock('review-modal-submit', async () => {
+      setLoading(true);
+      try {
+        const response = await reviewApi.createReview({
+          booking_id: bookingId,
+          rating,
+          professionalism,
+          communication,
+          punctuality,
+          comment: comment.trim() || undefined
+        });
 
-      if (response.success) {
-        toast.success('Cảm ơn bạn đã gửi đánh giá chất lượng giảng dạy!');
-        if (onSuccess) onSuccess();
-        onClose();
-      } else {
-        toast.error(response.error || 'Gửi đánh giá thất bại.');
+        if (response.success) {
+          toast.success('Cảm ơn bạn đã gửi đánh giá chất lượng giảng dạy!');
+          if (onSuccess) onSuccess();
+          onClose();
+        } else {
+          toast.error(response.error || 'Gửi đánh giá thất bại.');
+        }
+      } catch (error: any) {
+        if (isDuplicateRequestError(error)) return;
+        const msg = error.response?.data?.error || 'Lỗi khi gửi bài đánh giá.';
+        toast.error(msg);
+      } finally {
+        setLoading(false);
       }
-    } catch (error: any) {
-      const msg = error.response?.data?.error || 'Lỗi khi gửi bài đánh giá.';
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   const renderStarRating = (

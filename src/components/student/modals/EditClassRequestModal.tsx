@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { X, Send, AlertCircle, BookOpen, MapPin, Phone, Mail, User, DollarSign } from 'lucide-react';
 import { toast } from 'react-toastify';
-import axiosClient from '../../../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import type { StudentClassRequest } from '../tabs/ClassRequestsTab';
 import { formatInputNumber, parseInputNumber } from '../../../utils/formatters';
 
@@ -47,6 +48,7 @@ export const EditClassRequestModal: React.FC<EditClassRequestModalProps> = ({
   onSuccess,
 }) => {
   const [submitting, setSubmitting] = useState(false);
+  const { runWithLock } = useActionLock();
   const [subjectList, setSubjectList] = useState<string[]>([]);
   const [gradeList, setGradeList] = useState<{ grade_id: string; name: string }[]>([]);
 
@@ -237,31 +239,34 @@ export const EditClassRequestModal: React.FC<EditClassRequestModalProps> = ({
       return;
     }
 
-    setSubmitting(true);
+    await runWithLock('edit-class-request', async () => {
+      setSubmitting(true);
 
-    try {
-      const reqId = item.request_id || item.class_id;
-      const payload: any = {
-        ...formData,
-        desired_price: numPrice,
-        num_students: Number(formData.num_students) || 1,
-        sessions_per_week: Number(formData.sessions_per_week) || 2,
-      };
+      try {
+        const reqId = item.request_id || item.class_id;
+        const payload: any = {
+          ...formData,
+          desired_price: numPrice,
+          num_students: Number(formData.num_students) || 1,
+          sessions_per_week: Number(formData.sessions_per_week) || 2,
+        };
 
-      if (item.status === 'REJECTED') {
-        payload.status = 'PENDING_ADMIN';
+        if (item.status === 'REJECTED') {
+          payload.status = 'PENDING_ADMIN';
+        }
+
+        const res = await axiosClient.patch(`/class-requests/my-requests/${reqId}`, payload);
+        toast.success(res.data.message || 'Cập nhật bài đăng thành công!');
+        onSuccess();
+        onClose();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error updating request:', err);
+        toast.error(err.response?.data?.message || 'Lỗi khi cập nhật bài đăng.');
+      } finally {
+        setSubmitting(false);
       }
-
-      const res = await axiosClient.patch(`/class-requests/my-requests/${reqId}`, payload);
-      toast.success(res.data.message || 'Cập nhật bài đăng thành công!');
-      onSuccess();
-      onClose();
-    } catch (err: any) {
-      console.error('Error updating request:', err);
-      toast.error(err.response?.data?.message || 'Lỗi khi cập nhật bài đăng.');
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
   const isRejected = item.status === 'REJECTED';

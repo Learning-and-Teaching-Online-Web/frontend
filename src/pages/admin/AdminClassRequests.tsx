@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import axiosClient from '../../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../../services/axiosClient';
+import { useActionLock } from '../../hooks/useActionLock';
 import { toast } from 'react-toastify';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { CheckCircle2, UserCheck, Eye, X, ClipboardList, Filter, Search, Edit3, RotateCcw, AlertTriangle, ChevronLeft, ChevronRight, Award } from 'lucide-react';
@@ -128,6 +129,7 @@ const AdminClassRequests: React.FC = () => {
   const [rejectingClass, setRejectingClass] = useState<ClassRequest | null>(null);
   const [rejectNote, setRejectNote] = useState('');
   const [rejectSubmitting, setRejectSubmitting] = useState(false);
+  const { isLocked, runWithLock } = useActionLock();
 
   const fetchRequests = async () => {
     setLoading(true);
@@ -171,16 +173,19 @@ const AdminClassRequests: React.FC = () => {
   }, [mainTab, statusFilter, searchQuery]);
 
   const handleApproveOpen = async (requestId: string) => {
-    try {
-      const res = await axiosClient.patch(`/admin/class-requests/${requestId}/approve-open`, {
-        commission_rate: commissionRate,
-      });
-      toast.success(res.data.message || 'Đã duyệt yêu cầu bài đăng thành công!');
-      fetchRequests();
-    } catch (err: any) {
-      console.error('Error approving open:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi duyệt mở lớp.');
-    }
+    await runWithLock(`approve-open-${requestId}`, async () => {
+      try {
+        const res = await axiosClient.patch(`/admin/class-requests/${requestId}/approve-open`, {
+          commission_rate: commissionRate,
+        });
+        toast.success(res.data.message || 'Đã duyệt yêu cầu bài đăng thành công!');
+        fetchRequests();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error approving open:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi duyệt mở lớp.');
+      }
+    });
   };
 
   const handleOpenRejectModal = (cls: ClassRequest) => {
@@ -191,21 +196,24 @@ const AdminClassRequests: React.FC = () => {
 
   const handleRejectClass = async () => {
     if (!rejectingClass) return;
-    try {
-      setRejectSubmitting(true);
-      const res = await axiosClient.patch(`/admin/class-requests/${rejectingClass.request_id}/reject`, {
-        admin_note: rejectNote,
-      });
-      toast.success(res.data.message || 'Đã từ chối bài đăng tìm gia sư thành công!');
-      setRejectModalOpen(false);
-      setRejectingClass(null);
-      fetchRequests();
-    } catch (err: any) {
-      console.error('Error rejecting class:', err);
-      toast.error(err.response?.data?.message || 'Lỗi khi từ chối bài đăng.');
-    } finally {
-      setRejectSubmitting(false);
-    }
+    await runWithLock(`reject-class-${rejectingClass.request_id}`, async () => {
+      try {
+        setRejectSubmitting(true);
+        const res = await axiosClient.patch(`/admin/class-requests/${rejectingClass.request_id}/reject`, {
+          admin_note: rejectNote,
+        });
+        toast.success(res.data.message || 'Đã từ chối bài đăng tìm gia sư thành công!');
+        setRejectModalOpen(false);
+        setRejectingClass(null);
+        fetchRequests();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error rejecting class:', err);
+        toast.error(err.response?.data?.message || 'Lỗi khi từ chối bài đăng.');
+      } finally {
+        setRejectSubmitting(false);
+      }
+    });
   };
 
   const handleOpenApplicationsModal = async (cls: ClassRequest) => {
@@ -222,39 +230,45 @@ const AdminClassRequests: React.FC = () => {
   };
 
   const handleAssignTutor = async (requestId: string, tutorId?: string, appId?: string) => {
-    try {
-      const res = await axiosClient.patch(`/admin/class-requests/${requestId}/assign-tutor`, {
-        tutor_id: tutorId || null,
-        application_id: appId || null,
-      });
-      toast.success(res.data.message || 'Đã duyệt giao lớp! Hệ thống tạo nghĩa vụ nộp học phí và phí nhận lớp escrow.');
-      setModalOpen(false);
-      fetchRequests();
-    } catch (err: any) {
-      console.error('Error assigning tutor:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi khi giao lớp cho gia sư.');
-    }
+    await runWithLock(`assign-tutor-${requestId}`, async () => {
+      try {
+        const res = await axiosClient.patch(`/admin/class-requests/${requestId}/assign-tutor`, {
+          tutor_id: tutorId || null,
+          application_id: appId || null,
+        });
+        toast.success(res.data.message || 'Đã duyệt giao lớp! Hệ thống tạo nghĩa vụ nộp học phí và phí nhận lớp escrow.');
+        setModalOpen(false);
+        fetchRequests();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error assigning tutor:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi khi giao lớp cho gia sư.');
+      }
+    });
   };
 
   const handleProcessRefundTicket = async (statusAction: 'APPROVED' | 'REJECTED') => {
     if (!selectedTicket) return;
-    try {
-      setTicketSubmitting(true);
-      const res = await axiosClient.patch(`/admin/refund-tickets/${selectedTicket.ticket_id}/process`, {
-        status: statusAction,
-        fault_type: ticketFaultType,
-        admin_note: ticketAdminNote,
-      });
-      toast.success(res.data.message || 'Đã xử lý ticket hủy lớp thành công!');
-      setSelectedTicket(null);
-      setTicketAdminNote('');
-      fetchRefundTickets();
-    } catch (err: any) {
-      console.error('Error processing refund ticket:', err);
-      toast.error(err.response?.data?.message || 'Lỗi khi xử lý ticket.');
-    } finally {
-      setTicketSubmitting(false);
-    }
+    await runWithLock(`process-ticket-${selectedTicket.ticket_id}`, async () => {
+      try {
+        setTicketSubmitting(true);
+        const res = await axiosClient.patch(`/admin/refund-tickets/${selectedTicket.ticket_id}/process`, {
+          status: statusAction,
+          fault_type: ticketFaultType,
+          admin_note: ticketAdminNote,
+        });
+        toast.success(res.data.message || 'Đã xử lý ticket hủy lớp thành công!');
+        setSelectedTicket(null);
+        setTicketAdminNote('');
+        fetchRefundTickets();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error processing refund ticket:', err);
+        toast.error(err.response?.data?.message || 'Lỗi khi xử lý ticket.');
+      } finally {
+        setTicketSubmitting(false);
+      }
+    });
   };
 
   const handleOpenEditModal = (cls: ClassRequest, readOnly = false) => {
@@ -296,15 +310,18 @@ const AdminClassRequests: React.FC = () => {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editFormData) return;
-    try {
-      const res = await axiosClient.put(`/admin/class-requests/${editFormData.request_id}`, editFormData);
-      toast.success(res.data.message || 'Cập nhật thông tin lớp học thành công!');
-      setEditModalOpen(false);
-      fetchRequests();
-    } catch (err: any) {
-      console.error('Error updating class request:', err);
-      toast.error(err.response?.data?.message || 'Lỗi khi cập nhật thông tin lớp.');
-    }
+    await runWithLock('save-edit-class', async () => {
+      try {
+        const res = await axiosClient.put(`/admin/class-requests/${editFormData.request_id}`, editFormData);
+        toast.success(res.data.message || 'Cập nhật thông tin lớp học thành công!');
+        setEditModalOpen(false);
+        fetchRequests();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error updating class request:', err);
+        toast.error(err.response?.data?.message || 'Lỗi khi cập nhật thông tin lớp.');
+      }
+    });
   };
 
   const formatCurrency = (val: number) => {
@@ -604,12 +621,17 @@ const AdminClassRequests: React.FC = () => {
                                   <>
                                     <button
                                       type="button"
+                                      disabled={isLocked(`approve-open-${cls.request_id}`)}
                                       onClick={() => handleApproveOpen(cls.request_id)}
                                       className="admin-btn sm success"
                                       title={(cls as any).selected_tutor_code ? "Duyệt gửi lời mời cho Gia sư chỉ định" : "Duyệt mở lớp công khai (OPEN)"}
                                     >
                                       <CheckCircle2 size={14} />
-                                      <span>{(cls as any).selected_tutor_code ? "Duyệt Lời Mời" : "Duyệt Lớp"}</span>
+                                      <span>
+                                        {isLocked(`approve-open-${cls.request_id}`)
+                                          ? 'Đang xử lý...'
+                                          : (cls as any).selected_tutor_code ? "Duyệt Lời Mời" : "Duyệt Lớp"}
+                                      </span>
                                     </button>
 
                                     <button
@@ -1655,6 +1677,7 @@ const AdminClassRequests: React.FC = () => {
                   <>
                     <button
                       type="button"
+                      disabled={isLocked('save-edit-class')}
                       onClick={() => setEditModalOpen(false)}
                       className="admin-btn sm secondary"
                     >
@@ -1662,10 +1685,11 @@ const AdminClassRequests: React.FC = () => {
                     </button>
                     <button
                       type="submit"
+                      disabled={isLocked('save-edit-class')}
                       className="admin-btn sm primary"
                       style={{ fontWeight: 700, padding: '8px 20px' }}
                     >
-                      Lưu thay đổi lớp
+                      {isLocked('save-edit-class') ? 'Đang lưu...' : 'Lưu thay đổi lớp'}
                     </button>
                   </>
                 )}

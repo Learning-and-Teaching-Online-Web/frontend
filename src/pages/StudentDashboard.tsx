@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Clock } from 'lucide-react';
 import { useStudentDashboard } from '../hooks/useStudentDashboard';
 import { DashboardSidebar } from '../components/student/DashboardSidebar';
@@ -7,6 +7,7 @@ import { OverviewTab } from '../components/student/tabs/OverviewTab';
 import { CoursesTab } from '../components/student/tabs/CoursesTab';
 import { ScheduleTab } from '../components/student/tabs/ScheduleTab';
 import { QuizzesTab } from '../components/student/tabs/QuizzesTab';
+import type { JumpToVideoSourceParams, QuizResultData } from '../components/student/QuizResultModal';
 import { FavoritesTab } from '../components/student/tabs/FavoritesTab';
 import { ProfileTab } from '../components/student/tabs/ProfileTab';
 import { ClassRequestsTab } from '../components/student/tabs/ClassRequestsTab';
@@ -15,6 +16,8 @@ import '../styles/StudentDashboard.css';
 
 const StudentDashboard: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [reopenQuizResult, setReopenQuizResult] = useState<QuizResultData | null>(null);
   const {
     isAuthenticated,
     isLoading,
@@ -37,6 +40,38 @@ const StudentDashboard: React.FC = () => {
     helpers,
     computed
   } = useStudentDashboard();
+
+  useEffect(() => {
+    const state = location.state as { reopenQuizResult?: QuizResultData } | null;
+    if (state?.reopenQuizResult) {
+      setReopenQuizResult(state.reopenQuizResult);
+      if (activeTab !== 'quizzes') {
+        setActiveTab('quizzes');
+      }
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    }
+  }, [location.state, location.pathname, location.search, activeTab, setActiveTab, navigate]);
+
+  const handleConsumeReopenQuizResult = useCallback(() => {
+    setReopenQuizResult(null);
+  }, []);
+
+  const handleJumpToVideoFromQuiz = useCallback(
+    ({ courseId, lessonId, timestampSeconds, result }: JumpToVideoSourceParams) => {
+      const targetUrl = `/courses/${courseId}?lessonId=${lessonId}${
+        typeof timestampSeconds === 'number' ? `&t=${timestampSeconds}` : ''
+      }`;
+      navigate(targetUrl, {
+        state: {
+          returnToQuizResult: {
+            returnPath: '/student/dashboard?tab=quizzes',
+            result
+          }
+        }
+      });
+    },
+    [navigate]
+  );
 
   if (!isAuthenticated) {
     return (
@@ -137,6 +172,9 @@ const StudentDashboard: React.FC = () => {
               onRefreshAttempts={handlers.refreshQuizAttempts}
               prefillQuiz={quizPrefill}
               onConsumePrefill={clearQuizPrefill}
+              reopenQuizResult={reopenQuizResult}
+              onConsumeReopenQuizResult={handleConsumeReopenQuizResult}
+              onJumpToVideo={handleJumpToVideoFromQuiz}
             />
           )}
 
@@ -145,6 +183,7 @@ const StudentDashboard: React.FC = () => {
             <FavoritesTab
               favoriteTutors={favoriteTutors}
               handleRemoveFavorite={handlers.handleRemoveFavorite}
+              isActionLocked={handlers.isActionLocked}
             />
           )}
 

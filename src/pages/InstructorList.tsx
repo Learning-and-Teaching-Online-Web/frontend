@@ -4,6 +4,8 @@ import { BookOpen, Star, Users, Heart } from 'lucide-react';
 import { toast } from 'react-toastify';
 import { tutorApi } from '../services/tutorApi';
 import { favoriteApi } from '../services/favoriteApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import authStorage from '../utils/authStorage';
 import '../styles/InstructorList.css';
 
@@ -11,6 +13,7 @@ const InstructorList: React.FC = () => {
   const [tutors, setTutors] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [favoriteTutorIds, setFavoriteTutorIds] = useState<string[]>([]);
+  const { isLocked, runWithLock } = useActionLock();
 
   const isAuthenticated = authStorage.isAuthenticated();
   const userRole = authStorage.getUserRole();
@@ -59,24 +62,27 @@ const InstructorList: React.FC = () => {
       return;
     }
 
-    const isFav = favoriteTutorIds.includes(tutorId);
-    try {
-      const res = await favoriteApi.toggleFavorite(tutorId);
-      if (res && res.success) {
-        if (isFav) {
-          setFavoriteTutorIds(prev => prev.filter(id => id !== tutorId));
-          toast.info(`Đã xóa ${tutorName} khỏi danh sách yêu thích.`);
+    await runWithLock(`fav-${tutorId}`, async () => {
+      const isFav = favoriteTutorIds.includes(tutorId);
+      try {
+        const res = await favoriteApi.toggleFavorite(tutorId);
+        if (res && res.success) {
+          if (isFav) {
+            setFavoriteTutorIds(prev => prev.filter(id => id !== tutorId));
+            toast.info(`Đã xóa ${tutorName} khỏi danh sách yêu thích.`);
+          } else {
+            setFavoriteTutorIds(prev => [...prev, tutorId]);
+            toast.success(`Đã thêm ${tutorName} vào danh sách gia sư yêu thích! ❤️`);
+          }
         } else {
-          setFavoriteTutorIds(prev => [...prev, tutorId]);
-          toast.success(`Đã thêm ${tutorName} vào danh sách gia sư yêu thích! ❤️`);
+          toast.error(res?.error || 'Không thể thực hiện thao tác.');
         }
-      } else {
-        toast.error(res?.error || 'Không thể thực hiện thao tác.');
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error toggling favorite:', err);
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu gia sư yêu thích.');
       }
-    } catch (err: any) {
-      console.error('Error toggling favorite:', err);
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu gia sư yêu thích.');
-    }
+    });
   };
 
   return (
@@ -123,6 +129,8 @@ const InstructorList: React.FC = () => {
                     {/* Favorite Button (only show for student / guest) */}
                     {!isTutorOrAdmin && (
                       <button
+                        type="button"
+                        disabled={isLocked(`fav-${tutor.tutor_id}`)}
                         onClick={() => handleToggleFavorite(tutor.tutor_id, name)}
                         title={isFav ? "Bỏ yêu thích" : "Yêu thích gia sư"}
                         style={{
@@ -137,7 +145,8 @@ const InstructorList: React.FC = () => {
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          cursor: 'pointer',
+                          cursor: isLocked(`fav-${tutor.tutor_id}`) ? 'not-allowed' : 'pointer',
+                          opacity: isLocked(`fav-${tutor.tutor_id}`) ? 0.65 : 1,
                           boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
                           transition: 'all 0.2s ease',
                           zIndex: 2

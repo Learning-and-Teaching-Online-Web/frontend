@@ -14,7 +14,8 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { toast } from 'react-toastify';
-import axiosClient from '../../../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../../../services/axiosClient';
+import { useActionLock } from '../../../hooks/useActionLock';
 import { formatGradeLevel } from '../../../utils/formatters';
 import {
   evaluateTutorOfflineCardFlags,
@@ -198,6 +199,8 @@ export const OfflineClassesTab: React.FC = () => {
     fetchWalletBalance();
   }, []);
 
+  const { runWithLock } = useActionLock();
+
   const handlePayCommission = async (requestId: string, feeAmount: number) => {
     if (walletBalance < feeAmount) {
       toast.error('Số dư ví không đủ! Vui lòng nạp thêm tiền vào ví.');
@@ -212,22 +215,23 @@ export const OfflineClassesTab: React.FC = () => {
       return;
     }
 
-    try {
-      setSubmitting(true);
-      const res = await axiosClient.post(`/class-requests/${requestId}/pay-commission`);
-      toast.success(res.data.message || 'Thanh toán phí nhận lớp thành công!');
-      fetchMyClasses();
-      fetchWalletBalance();
-      setPendingPaymentClass(null); // Close confirm modal
-    } catch (err: any) {
-      console.error('Error paying commission:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi thanh toán.');
-      setPendingPaymentClass(null);
-      fetchMyClasses();
-      fetchWalletBalance();
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(`pay-commission-${requestId}`, async () => {
+      try {
+        setSubmitting(true);
+        const res = await axiosClient.post(`/class-requests/${requestId}/pay-commission`);
+        toast.success(res.data.message || 'Thanh toán phí nhận lớp thành công!');
+        await Promise.all([fetchMyClasses(), fetchWalletBalance()]);
+        setPendingPaymentClass(null); // Close confirm modal
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error paying commission:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi thanh toán.');
+        setPendingPaymentClass(null);
+        await Promise.all([fetchMyClasses(), fetchWalletBalance()]);
+      } finally {
+        setSubmitting(false);
+      }
+    });
   };
 
   const handleCancelAssignment = async (requestId: string) => {
@@ -235,17 +239,20 @@ export const OfflineClassesTab: React.FC = () => {
       return;
     }
 
-    try {
-      setSubmitting(true);
-      const res = await axiosClient.post(`/class-requests/${requestId}/cancel-assignment`);
-      toast.success(res.data.message || 'Đã hủy nhận lớp thành công!');
-      fetchMyClasses();
-    } catch (err: any) {
-      console.error('Error cancelling assignment:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi hủy nhận lớp.');
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(`cancel-assignment-${requestId}`, async () => {
+      try {
+        setSubmitting(true);
+        const res = await axiosClient.post(`/class-requests/${requestId}/cancel-assignment`);
+        toast.success(res.data.message || 'Đã hủy nhận lớp thành công!');
+        await fetchMyClasses();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error cancelling assignment:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi hủy nhận lớp.');
+      } finally {
+        setSubmitting(false);
+      }
+    });
   };
 
   // Tutor accepts or declines a class directed to them
@@ -255,17 +262,20 @@ export const OfflineClassesTab: React.FC = () => {
       return;
     }
 
-    try {
-      setSubmitting(true);
-      const res = await axiosClient.patch(`/class-requests/tutor-respond/${requestId}`, { action });
-      toast.success(res.data.message || 'Đã xử lý phản hồi nhận lớp thành công!');
-      fetchMyClasses();
-    } catch (err: any) {
-      console.error('Error responding class:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi phản hồi nhận lớp.');
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(`respond-class-${requestId}`, async () => {
+      try {
+        setSubmitting(true);
+        const res = await axiosClient.patch(`/class-requests/tutor-respond/${requestId}`, { action });
+        toast.success(res.data.message || 'Đã xử lý phản hồi nhận lớp thành công!');
+        await fetchMyClasses();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error responding class:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi phản hồi nhận lớp.');
+      } finally {
+        setSubmitting(false);
+      }
+    });
   };
 
   const handleSubmitRefundTicket = async () => {
@@ -276,21 +286,24 @@ export const OfflineClassesTab: React.FC = () => {
       return;
     }
 
-    try {
-      setSubmitting(true);
-      const res = await axiosClient.post(`/class-requests/offline-classes/${targetClassId}/refund-tickets`, {
-        reason: refundReason.trim()
-      });
-      toast.success(res.data.message || 'Đã gửi yêu cầu hủy lớp đến Admin.');
-      setRefundModalItem(null);
-      setRefundReason('');
-      fetchMyClasses();
-    } catch (err: any) {
-      console.error('Error submitting refund ticket:', err);
-      toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi gửi yêu cầu.');
-    } finally {
-      setSubmitting(false);
-    }
+    await runWithLock(`refund-ticket-${targetClassId}`, async () => {
+      try {
+        setSubmitting(true);
+        const res = await axiosClient.post(`/class-requests/offline-classes/${targetClassId}/refund-tickets`, {
+          reason: refundReason.trim()
+        });
+        toast.success(res.data.message || 'Đã gửi yêu cầu hủy lớp đến Admin.');
+        setRefundModalItem(null);
+        setRefundReason('');
+        await fetchMyClasses();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error submitting refund ticket:', err);
+        toast.error(err.response?.data?.message || 'Có lỗi xảy ra khi gửi yêu cầu.');
+      } finally {
+        setSubmitting(false);
+      }
+    });
   };
 
   const formatVND = (val: number) => {

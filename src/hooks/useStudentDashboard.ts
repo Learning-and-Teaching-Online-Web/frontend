@@ -16,7 +16,8 @@ import { bookingApi } from '../services/bookingApi';
 import { favoriteApi } from '../services/favoriteApi';
 import authStorage from '../utils/authStorage';
 import { quizApi } from '../services/quizApi';
-import axiosClient from '../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../services/axiosClient';
+import { readFileAsDataURL, useActionLock } from './useActionLock';
 import type { StudentClassRequest } from '../components/student/tabs/ClassRequestsTab';
 import { shouldDisplayEnrolledCourse } from '../utils/courseType';
 import { mapScheduleToDisplayItem, type RawSchedule, type ScheduleDisplayItem } from './sessionMapper';
@@ -40,6 +41,8 @@ export const useStudentDashboard = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isReadingAvatar, setIsReadingAvatar] = useState<boolean>(false);
+  const { isLocked: isActionLocked, runWithLock } = useActionLock();
 
   const tabFromUrl = searchParams.get('tab');
   const activeTab = tabFromUrl && VALID_STUDENT_TABS.includes(tabFromUrl) ? tabFromUrl : 'overview';
@@ -381,127 +384,147 @@ export const useStudentDashboard = () => {
 
   const handleAvatarFileChange = (file: File) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64Str = reader.result as string;
-      setAvatarBase64(base64Str);
-      setProfile(prev => ({ ...prev, avatar: base64Str }));
-    };
-    reader.readAsDataURL(file);
+    setIsReadingAvatar(true);
+    void readFileAsDataURL(file)
+      .then((base64Str) => {
+        setAvatarBase64(base64Str);
+        setProfile(prev => ({ ...prev, avatar: base64Str }));
+      })
+      .catch(() => {
+        toast.error('Không thể đọc tệp ảnh đại diện.');
+      })
+      .finally(() => {
+        setIsReadingAvatar(false);
+      });
   };
 
   // Update Profile Submit
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadingAvatar) return;
     if (!formName.trim()) {
       toast.error('Họ và tên không được để trống.');
       return;
     }
 
-    try {
-      const payload: any = {
-        fullName: formName,
-        phone: formPhone,
-        gender: formGender,
-        dateOfBirth: formDateOfBirth,
-        metadata: {
-          grade_level: formGrade,
-          academic_level: formAcademicLevel,
-          province: formProvince,
-          district: formDistrict,
-          address_detail: formAddressDetail
-        }
-      };
-
-      if (avatarBase64) {
-        payload.avatarUrl = avatarBase64;
-      }
-
-      const res = await authApi.updateProfile(payload);
-
-      if (res && res.success) {
-        const newAvatar = res.data?.avatar_url || avatarBase64 || profile.avatar;
-        const updatedProfile: StudentProfile = {
-          ...profile,
+    await runWithLock('student-profile', async () => {
+      try {
+        const payload: any = {
           fullName: formName,
           phone: formPhone,
           gender: formGender,
-          date_of_birth: formDateOfBirth,
-          avatar: newAvatar,
-          grade_level: formGrade,
-          academic_level: formAcademicLevel,
-          province: formProvince,
-          district: formDistrict,
-          address_detail: formAddressDetail
+          dateOfBirth: formDateOfBirth,
+          metadata: {
+            grade_level: formGrade,
+            academic_level: formAcademicLevel,
+            province: formProvince,
+            district: formDistrict,
+            address_detail: formAddressDetail
+          }
         };
 
-        setProfile(updatedProfile);
-        authStorage.updateUserName(formName);
-        window.dispatchEvent(new Event('authChange'));
-        toast.success('Cập nhật hồ sơ thành công!');
-      } else {
-        toast.error(res?.error || 'Cập nhật thất bại.');
+        if (avatarBase64) {
+          payload.avatarUrl = avatarBase64;
+        }
+
+        const res = await authApi.updateProfile(payload);
+
+        if (res && res.success) {
+          const newAvatar = res.data?.avatar_url || avatarBase64 || profile.avatar;
+          const updatedProfile: StudentProfile = {
+            ...profile,
+            fullName: formName,
+            phone: formPhone,
+            gender: formGender,
+            date_of_birth: formDateOfBirth,
+            avatar: newAvatar,
+            grade_level: formGrade,
+            academic_level: formAcademicLevel,
+            province: formProvince,
+            district: formDistrict,
+            address_detail: formAddressDetail
+          };
+
+          setProfile(updatedProfile);
+          authStorage.updateUserName(formName);
+          window.dispatchEvent(new Event('authChange'));
+          toast.success('Cập nhật hồ sơ thành công!');
+        } else {
+          toast.error(res?.error || 'Cập nhật thất bại.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error updating profile:', err);
+        toast.error(err?.response?.data?.error || 'Có lỗi xảy ra khi cập nhật hồ sơ.');
       }
-    } catch (err: any) {
-      console.error('Error updating profile:', err);
-      toast.error(err?.response?.data?.error || 'Có lỗi xảy ra khi cập nhật hồ sơ.');
-    }
+    });
   };
 
   // Remove tutor from favorites
   const handleRemoveFavorite = async (tutorId: string) => {
-    try {
-      const res = await favoriteApi.toggleFavorite(tutorId);
-      if (res && res.success) {
-        setFavoriteTutors(prev => prev.filter(t => t.tutor_id !== tutorId));
-        toast.info('Đã xóa gia sư khỏi danh sách yêu thích.');
-      } else {
-        toast.error(res?.error || 'Không thể xóa gia sư khỏi danh sách yêu thích.');
+    await runWithLock(`remove-favorite-${tutorId}`, async () => {
+      try {
+        const res = await favoriteApi.toggleFavorite(tutorId);
+        if (res && res.success) {
+          setFavoriteTutors(prev => prev.filter(t => t.tutor_id !== tutorId));
+          toast.info('Đã xóa gia sư khỏi danh sách yêu thích.');
+        } else {
+          toast.error(res?.error || 'Không thể xóa gia sư khỏi danh sách yêu thích.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        console.error('Error removing favorite tutor:', err);
+        toast.error('Có lỗi xảy ra khi xóa gia sư yêu thích.');
       }
-    } catch (err: any) {
-      console.error('Error removing favorite tutor:', err);
-      toast.error('Có lỗi xảy ra khi xóa gia sư yêu thích.');
-    }
+    });
   };
 
   const handleDeposit = async (amount: number) => {
-    try {
-      const res = await bookingApi.depositWallet(amount);
-      if (res && res.success) {
-        await fetchWalletData();
-        return true;
+    const result = await runWithLock('student-deposit', async () => {
+      try {
+        const res = await bookingApi.depositWallet(amount);
+        if (res && res.success) {
+          await fetchWalletData();
+          return true;
+        }
+        return false;
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return false;
+        console.error('Error depositing to wallet:', err);
+        toast.error(err.response?.data?.error || err.message || 'Nạp tiền thất bại.');
+        return false;
       }
-      return false;
-    } catch (err: any) {
-      console.error('Error depositing to wallet:', err);
-      toast.error(err.response?.data?.error || err.message || 'Nạp tiền thất bại.');
-      return false;
-    }
+    });
+    return Boolean(result);
   };
 
   const handlePayBooking = async (bookingId: string) => {
-    try {
-      const res = await bookingApi.payBooking(bookingId);
-      if (res && res.success) {
-        await fetchWalletData();
-        const bookingsRes = await bookingApi.getMyBookings();
-        if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
-          const mappedCourses = bookingsRes.data
-            .map(mapBookingToEnrolledCourse)
-            .filter(shouldDisplayEnrolledCourse);
-          setEnrolledCourses(mappedCourses);
+    const result = await runWithLock(`student-pay-booking-${bookingId}`, async () => {
+      try {
+        const res = await bookingApi.payBooking(bookingId);
+        if (res && res.success) {
+          await fetchWalletData();
+          const bookingsRes = await bookingApi.getMyBookings();
+          if (bookingsRes && bookingsRes.success && Array.isArray(bookingsRes.data)) {
+            const mappedCourses = bookingsRes.data
+              .map(mapBookingToEnrolledCourse)
+              .filter(shouldDisplayEnrolledCourse);
+            setEnrolledCourses(mappedCourses);
 
-          const mappedSessions = mapBookingsToClassSessions(bookingsRes.data);
-          setClassSessions(mappedSessions);
+            const mappedSessions = mapBookingsToClassSessions(bookingsRes.data);
+            setClassSessions(mappedSessions);
+          }
+          return true;
         }
-        return true;
+        return false;
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return false;
+        console.error('Error paying for booking:', err);
+        toast.error(err.response?.data?.error || err.message || 'Thanh toán thất bại.');
+        return false;
       }
-      return false;
-    } catch (err: any) {
-      console.error('Error paying for booking:', err);
-      toast.error(err.response?.data?.error || err.message || 'Thanh toán thất bại.');
-      return false;
-    }
+    });
+    return Boolean(result);
   };
 
   // Helper date-time formatters
@@ -593,7 +616,9 @@ export const useStudentDashboard = () => {
       handleAvatarFileChange,
       handleDeposit,
       handlePayBooking,
-      refreshWalletData: fetchWalletData
+      refreshWalletData: fetchWalletData,
+      isActionLocked,
+      isReadingAvatar
     },
     helpers: {
       formatDate,

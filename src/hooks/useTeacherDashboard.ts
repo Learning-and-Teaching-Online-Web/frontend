@@ -6,7 +6,8 @@ import { courseApi } from '../services/courseApi';
 import { blogApi, type CreateArticlePayload } from '../services/blogApi';
 import { authApi } from '../services/authApi';
 import authStorage from '../utils/authStorage';
-import axiosClient from '../services/axiosClient';
+import axiosClient, { isDuplicateRequestError } from '../services/axiosClient';
+import { readFileAsDataURL, useActionLock } from './useActionLock';
 import type { CourseLessonItem } from '../types/lessonSummary.types';
 import { normalizeCourseFilterType, type CourseFilterType } from '../utils/courseType';
 import {
@@ -53,6 +54,7 @@ export const useTeacherDashboard = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [isLoading, setIsLoading] = useState(true);
+  const { isLocked: isActionLocked, runWithLock } = useActionLock();
 
   const tabFromUrl = searchParams.get('tab') as TeacherTab;
   const activeTab: TeacherTab = tabFromUrl && VALID_TEACHER_TABS.includes(tabFromUrl) ? tabFromUrl : 'overview';
@@ -270,24 +272,19 @@ export const useTeacherDashboard = () => {
   }, [navigate]);
 
   const handleAvatarUpload = async (file: File) => {
-    try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const base64Url = reader.result as string;
-        try {
-          await authApi.updateProfile({ avatarUrl: base64Url });
-          await tutorApi.updateMyProfile({ avatarUrl: base64Url });
-          window.dispatchEvent(new Event('authChange'));
-          toast.success('Cập nhật ảnh đại diện gia sư thành công!');
-          loadDashboardData();
-        } catch (err: any) {
-          toast.error(err.response?.data?.error || 'Tải ảnh đại diện thất bại.');
-        }
-      };
-      reader.readAsDataURL(file);
-    } catch (err: any) {
-      toast.error('Lỗi khi đọc tệp hình ảnh.');
-    }
+    await runWithLock('avatar-upload', async () => {
+      try {
+        const base64Url = await readFileAsDataURL(file);
+        await authApi.updateProfile({ avatarUrl: base64Url });
+        await tutorApi.updateMyProfile({ avatarUrl: base64Url, skipResubmit: true });
+        window.dispatchEvent(new Event('authChange'));
+        toast.success('Cập nhật ảnh đại diện gia sư thành công!');
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || err?.message || 'Tải ảnh đại diện thất bại.');
+      }
+    });
   };
 
 
@@ -325,23 +322,29 @@ export const useTeacherDashboard = () => {
 
   // Action Handlers
   const handleConfirmBooking = async (bookingId: string) => {
-    try {
-      await tutorApi.updateBookingStatus(bookingId, 'confirmed');
-      toast.success('Phê duyệt yêu cầu đăng ký học thành công!');
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Không thể phê duyệt booking này.');
-    }
+    await runWithLock(`booking-${bookingId}`, async () => {
+      try {
+        await tutorApi.updateBookingStatus(bookingId, 'confirmed');
+        toast.success('Phê duyệt yêu cầu đăng ký học thành công!');
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Không thể phê duyệt booking này.');
+      }
+    });
   };
 
   const handleCancelBooking = async (bookingId: string) => {
-    try {
-      await tutorApi.updateBookingStatus(bookingId, 'cancelled');
-      toast.info('Đã từ chối/hủy yêu cầu đăng ký.');
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Không thể từ chối booking này.');
-    }
+    await runWithLock(`booking-${bookingId}`, async () => {
+      try {
+        await tutorApi.updateBookingStatus(bookingId, 'cancelled');
+        toast.info('Đã từ chối/hủy yêu cầu đăng ký.');
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Không thể từ chối booking này.');
+      }
+    });
   };
 
   const isApprovedTutor = tutorProfile?.verified_status === 'approved' || authStorage.getUserRole() === 'admin';
@@ -436,69 +439,72 @@ export const useTeacherDashboard = () => {
       return;
     }
 
-    try {
-      const approvedVideoLessonsCount = Array.isArray(editingCourse?.lessons)
-        ? editingCourse.lessons.filter((l: any) => l.approval_status === 'approved').length
-        : 0;
-      const isVideoPublishBlocked =
-        newCourseType === 'video' && (!editingCourse || approvedVideoLessonsCount === 0);
-      const effectiveCourseStatus =
-        isVideoPublishBlocked && newCourseStatus === 'published' ? 'draft' : newCourseStatus;
+    await runWithLock('course-submit', async () => {
+      try {
+        const approvedVideoLessonsCount = Array.isArray(editingCourse?.lessons)
+          ? editingCourse.lessons.filter((l: any) => l.approval_status === 'approved').length
+          : 0;
+        const isVideoPublishBlocked =
+          newCourseType === 'video' && (!editingCourse || approvedVideoLessonsCount === 0);
+        const effectiveCourseStatus =
+          isVideoPublishBlocked && newCourseStatus === 'published' ? 'draft' : newCourseStatus;
 
-      const payload: any = {
-        title: newCourseTitle.trim(),
-        subject: newCourseSubject,
-        description: newCourseDescription.trim() || undefined,
-        price: Number(newCoursePrice),
-        type: newCourseType,
-        level: newCourseLevel,
-        duration_minutes: Number(newCourseDuration),
-        total_sessions: Number(newCourseSessions),
-        max_students: Number(newCourseMaxStudents) || 1,
-        thumbnail_url: newCourseThumbnail.trim() || undefined,
-        status: effectiveCourseStatus
-      };
+        const payload: any = {
+          title: newCourseTitle.trim(),
+          subject: newCourseSubject,
+          description: newCourseDescription.trim() || undefined,
+          price: Number(newCoursePrice),
+          type: newCourseType,
+          level: newCourseLevel,
+          duration_minutes: Number(newCourseDuration),
+          total_sessions: Number(newCourseSessions),
+          max_students: Number(newCourseMaxStudents) || 1,
+          thumbnail_url: newCourseThumbnail.trim() || undefined,
+          status: effectiveCourseStatus
+        };
 
-      if (newCourseType === 'online') {
-        const isEditing = Boolean(editingCourse);
-        const isScheduleLocked = Boolean(editingCourse && editingCourse.status === 'published');
-        const scheduleError = validateOnlineCourseSchedule({
-          isEditing,
-          isScheduleLocked,
-          startDate: newCourseStartDate,
-          endDate: newCourseEndDate,
-          scheduleDays: newCourseScheduleDays,
-          startTime: newCourseStartTime,
-          endTime: newCourseEndTime
-        });
-        if (scheduleError) {
-          toast.error(scheduleError);
-          return;
+        if (newCourseType === 'online') {
+          const isEditing = Boolean(editingCourse);
+          const isScheduleLocked = Boolean(editingCourse && editingCourse.status === 'published');
+          const scheduleError = validateOnlineCourseSchedule({
+            isEditing,
+            isScheduleLocked,
+            startDate: newCourseStartDate,
+            endDate: newCourseEndDate,
+            scheduleDays: newCourseScheduleDays,
+            startTime: newCourseStartTime,
+            endTime: newCourseEndTime
+          });
+          if (scheduleError) {
+            toast.error(scheduleError);
+            return;
+          }
+          if (!isScheduleLocked) {
+            const DAY_MAP = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+            payload.start_date = newCourseStartDate || undefined;
+            payload.end_date = newCourseEndDate || undefined;
+            payload.duration_months = Number(newCourseDurationMonths) || undefined;
+            payload.course_days = newCourseScheduleDays.map(d => DAY_MAP[d]);
+            payload.schedule_time = newCourseStartTime || undefined;
+          }
         }
-        if (!isScheduleLocked) {
-          const DAY_MAP = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-          payload.start_date = newCourseStartDate || undefined;
-          payload.end_date = newCourseEndDate || undefined;
-          payload.duration_months = Number(newCourseDurationMonths) || undefined;
-          payload.course_days = newCourseScheduleDays.map(d => DAY_MAP[d]);
-          payload.schedule_time = newCourseStartTime || undefined;
+
+        if (editingCourse) {
+          await tutorApi.updateCourse(editingCourse.course_id, payload);
+          toast.success('Cập nhật khóa học thành công!');
+        } else {
+          await tutorApi.createCourse(payload);
+          toast.success('Tạo khóa học mới thành công!');
         }
-      }
 
-      if (editingCourse) {
-        await tutorApi.updateCourse(editingCourse.course_id, payload);
-        toast.success('Cập nhật khóa học thành công!');
-      } else {
-        await tutorApi.createCourse(payload);
-        toast.success('Tạo khóa học mới thành công!');
+        setIsCourseModalOpen(false);
+        setEditingCourse(null);
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || (editingCourse ? 'Cập nhật thất bại.' : 'Tạo khóa học mới thất bại.'));
       }
-
-      setIsCourseModalOpen(false);
-      setEditingCourse(null);
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || (editingCourse ? 'Cập nhật thất bại.' : 'Tạo khóa học mới thất bại.'));
-    }
+    });
   };
 
   const handleDeleteCourse = async (courseId: string, title: string) => {
@@ -507,13 +513,16 @@ export const useTeacherDashboard = () => {
       return;
     }
     if (!window.confirm(`Bạn có chắc muốn xóa khóa học "${title}"?`)) return;
-    try {
-      await tutorApi.deleteCourse(courseId);
-      toast.success('Xóa khóa học thành công!');
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Xóa khóa học thất bại.');
-    }
+    await runWithLock(`delete-course-${courseId}`, async () => {
+      try {
+        await tutorApi.deleteCourse(courseId);
+        toast.success('Xóa khóa học thành công!');
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Xóa khóa học thất bại.');
+      }
+    });
   };
 
 
@@ -532,20 +541,23 @@ export const useTeacherDashboard = () => {
       return;
     }
 
-    try {
-      await tutorApi.requestWithdrawal({
-        amount: Number(withdrawAmount),
-        bankName: withdrawBank,
-        bankAccount: withdrawAccount
-      });
+    await runWithLock('withdraw-submit', async () => {
+      try {
+        await tutorApi.requestWithdrawal({
+          amount: Number(withdrawAmount),
+          bankName: withdrawBank,
+          bankAccount: withdrawAccount
+        });
 
-      toast.success('Đã gửi yêu cầu rút tiền thành công!');
-      setIsWithdrawModalOpen(false);
-      setWithdrawAccount('');
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Rút tiền thất bại.');
-    }
+        toast.success('Đã gửi yêu cầu rút tiền thành công!');
+        setIsWithdrawModalOpen(false);
+        setWithdrawAccount('');
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Rút tiền thất bại.');
+      }
+    });
   };
 
   // Article Modal Handlers
@@ -625,29 +637,32 @@ export const useTeacherDashboard = () => {
       tags: tagList
     };
 
-    try {
-      if (editingArticle) {
-        const res = await blogApi.update(editingArticle.id, payload);
-        if (res && res.success) {
-          toast.success('Cập nhật bài viết thành công!');
-          setIsArticleModalOpen(false);
-          loadDashboardData();
+    await runWithLock('article-submit', async () => {
+      try {
+        if (editingArticle) {
+          const res = await blogApi.update(editingArticle.id, payload);
+          if (res && res.success) {
+            toast.success('Cập nhật bài viết thành công!');
+            setIsArticleModalOpen(false);
+            await loadDashboardData();
+          } else {
+            toast.error(res?.error || 'Cập nhật bài viết thất bại.');
+          }
         } else {
-          toast.error(res?.error || 'Cập nhật bài viết thất bại.');
+          const res = await blogApi.create(payload);
+          if (res && res.success) {
+            toast.success('Đăng bài viết mới thành công!');
+            setIsArticleModalOpen(false);
+            await loadDashboardData();
+          } else {
+            toast.error(res?.error || 'Đăng bài viết thất bại.');
+          }
         }
-      } else {
-        const res = await blogApi.create(payload);
-        if (res && res.success) {
-          toast.success('Đăng bài viết mới thành công!');
-          setIsArticleModalOpen(false);
-          loadDashboardData();
-        } else {
-          toast.error(res?.error || 'Đăng bài viết thất bại.');
-        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu bài viết.');
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu bài viết.');
-    }
+    });
   };
 
   const handleDeleteArticle = async (id: string, title: string) => {
@@ -656,17 +671,20 @@ export const useTeacherDashboard = () => {
       return;
     }
     if (!window.confirm(`Bạn có chắc muốn xóa bài viết "${title}"?`)) return;
-    try {
-      const res = await blogApi.delete(id);
-      if (res && res.success) {
-        toast.success('Xóa bài viết thành công!');
-        loadDashboardData();
-      } else {
-        toast.error(res?.error || 'Xóa bài viết thất bại.');
+    await runWithLock(`delete-article-${id}`, async () => {
+      try {
+        const res = await blogApi.delete(id);
+        if (res && res.success) {
+          toast.success('Xóa bài viết thành công!');
+          await loadDashboardData();
+        } else {
+          toast.error(res?.error || 'Xóa bài viết thất bại.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi xóa bài viết.');
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi xóa bài viết.');
-    }
+    });
   };
 
   // ==============================================================
@@ -717,64 +735,78 @@ export const useTeacherDashboard = () => {
   const handleAddDocumentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCourseForLessons) return;
-    try {
-      if (editingDocument) {
-        await courseApi.updateCourseDocument(editingDocument.doc_id, {
-          title: newDocTitle,
-          file_url: newDocUrl,
-          file_type: newDocType,
-          description: newDocDesc,
-          ...(newDocFileBase64 ? { file_base64: newDocFileBase64, file_name: newDocFileName } : {})
-        });
-        toast.success('Cập nhật tài liệu thành công!');
-      } else {
-        await courseApi.addCourseDocument(selectedCourseForLessons.course_id, {
-          title: newDocTitle,
-          file_url: newDocUrl,
-          file_type: newDocType,
-          description: newDocDesc,
-          ...(newDocFileBase64 ? { file_base64: newDocFileBase64, file_name: newDocFileName } : {})
-        });
-        toast.success('Thêm tài liệu mới thành công!');
+    await runWithLock('doc-submit', async () => {
+      try {
+        if (editingDocument) {
+          await courseApi.updateCourseDocument(editingDocument.doc_id, {
+            title: newDocTitle,
+            file_url: newDocUrl,
+            file_type: newDocType,
+            description: newDocDesc,
+            ...(newDocFileBase64 ? { file_base64: newDocFileBase64, file_name: newDocFileName } : {})
+          });
+          toast.success('Cập nhật tài liệu thành công!');
+        } else {
+          await courseApi.addCourseDocument(selectedCourseForLessons.course_id, {
+            title: newDocTitle,
+            file_url: newDocUrl,
+            file_type: newDocType,
+            description: newDocDesc,
+            ...(newDocFileBase64 ? { file_base64: newDocFileBase64, file_name: newDocFileName } : {})
+          });
+          toast.success('Thêm tài liệu mới thành công!');
+        }
+        const docsRes = await courseApi.getCourseDocuments(selectedCourseForLessons.course_id);
+        setCourseDocuments(docsRes.data || []);
+        cancelEditDocument();
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu tài liệu');
       }
-      const docsRes = await courseApi.getCourseDocuments(selectedCourseForLessons.course_id);
-      setCourseDocuments(docsRes.data || []);
-      cancelEditDocument();
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi lưu tài liệu');
-    }
+    });
   };
 
   const handleDeleteDocument = async (docId: string, title: string) => {
     if (!window.confirm(`Bạn có chắc chắn muốn xóa tài liệu "${title}"?`)) return;
-    try {
-      await courseApi.deleteCourseDocument(docId);
-      toast.success('Đã xóa tài liệu!');
-      setCourseDocuments(prev => prev.filter(d => d.doc_id !== docId));
-      loadDashboardData();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi xóa tài liệu');
-    }
+    await runWithLock(`delete-doc-${docId}`, async () => {
+      try {
+        await courseApi.deleteCourseDocument(docId);
+        toast.success('Đã xóa tài liệu!');
+        setCourseDocuments(prev => prev.filter(d => d.doc_id !== docId));
+        await loadDashboardData();
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi xóa tài liệu');
+      }
+    });
   };
 
   // Profile & Certificate Handlers
   const handleUpdateProfileSubmit = async (data: any) => {
-    try {
-      if (data.avatarUrl) {
-        await authApi.updateProfile({ avatarUrl: data.avatarUrl });
+    await runWithLock('profile-submit', async () => {
+      try {
+        if (data.avatarUrl) {
+          await authApi.updateProfile({ avatarUrl: data.avatarUrl });
+        }
+        const wasRejected = tutorProfile?.verified_status === 'rejected';
+        const res = await tutorApi.updateMyProfile(data);
+        if (res && res.success) {
+          window.dispatchEvent(new Event('authChange'));
+          toast.success(
+            wasRejected
+              ? 'Đã cập nhật hồ sơ và gửi lại yêu cầu xét duyệt cho Admin!'
+              : 'Cập nhật thông tin hồ sơ thành công!'
+          );
+          await loadDashboardData();
+        } else {
+          toast.error(res?.error || 'Không thể cập nhật hồ sơ.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi cập nhật hồ sơ.');
       }
-      const res = await tutorApi.updateMyProfile(data);
-      if (res && res.success) {
-        window.dispatchEvent(new Event('authChange'));
-        toast.success('Cập nhật thông tin hồ sơ thành công!');
-        loadDashboardData();
-      } else {
-        toast.error(res?.error || 'Không thể cập nhật hồ sơ.');
-      }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Có lỗi xảy ra khi cập nhật hồ sơ.');
-    }
+    });
   };
 
   const openAddCertModal = () => {
@@ -800,71 +832,78 @@ export const useTeacherDashboard = () => {
       return;
     }
 
-    try {
-      if (selectedCertFile) {
-        const reader = new FileReader();
-        reader.onload = async () => {
-          try {
-            const base64Str = reader.result as string;
-            const res = await tutorApi.addCertificate({
-              title: certTitle.trim(),
-              file_base64: base64Str,
-              file_name: selectedCertFile.name,
-              file_type: certFileType,
-              issued_by: certIssuedBy.trim() || undefined,
-              issued_date: certIssuedDate || undefined,
-              expiry_date: certExpiryDate || undefined
-            });
+    await runWithLock('cert-submit', async () => {
+      try {
+        const wasRejected = tutorProfile?.verified_status === 'rejected';
+        if (selectedCertFile) {
+          const base64Str = await readFileAsDataURL(selectedCertFile);
+          const res = await tutorApi.addCertificate({
+            title: certTitle.trim(),
+            file_base64: base64Str,
+            file_name: selectedCertFile.name,
+            file_type: certFileType,
+            issued_by: certIssuedBy.trim() || undefined,
+            issued_date: certIssuedDate || undefined,
+            expiry_date: certExpiryDate || undefined
+          });
 
-            if (res && res.success) {
-              toast.success('Đã tải lên tệp chứng chỉ tới Supabase Storage! Đang chờ Admin xét duyệt.');
-              setIsCertModalOpen(false);
-              setSelectedCertFile(null);
-              loadDashboardData();
-            } else {
-              toast.error(res?.error || 'Gửi chứng chỉ thất bại.');
-            }
-          } catch (err: any) {
-            toast.error(err.response?.data?.error || 'Không thể tải lên tệp chứng chỉ.');
+          if (res && res.success) {
+            toast.success(
+              wasRejected
+                ? 'Đã tải lên chứng chỉ và gửi lại hồ sơ chờ Admin xét duyệt!'
+                : 'Đã tải lên tệp chứng chỉ tới Supabase Storage! Đang chờ Admin xét duyệt.'
+            );
+            setIsCertModalOpen(false);
+            setSelectedCertFile(null);
+            await loadDashboardData();
+          } else {
+            toast.error(res?.error || 'Gửi chứng chỉ thất bại.');
           }
-        };
-        reader.readAsDataURL(selectedCertFile);
-      } else {
-        const res = await tutorApi.addCertificate({
-          title: certTitle.trim(),
-          file_url: certFileUrl.trim(),
-          file_type: certFileType,
-          issued_by: certIssuedBy.trim() || undefined,
-          issued_date: certIssuedDate || undefined,
-          expiry_date: certExpiryDate || undefined
-        });
-
-        if (res && res.success) {
-          toast.success('Gửi chứng chỉ mới thành công! Đang chờ Admin xét duyệt.');
-          setIsCertModalOpen(false);
-          loadDashboardData();
         } else {
-          toast.error(res?.error || 'Gửi chứng chỉ thất bại.');
+          const res = await tutorApi.addCertificate({
+            title: certTitle.trim(),
+            file_url: certFileUrl.trim(),
+            file_type: certFileType,
+            issued_by: certIssuedBy.trim() || undefined,
+            issued_date: certIssuedDate || undefined,
+            expiry_date: certExpiryDate || undefined
+          });
+
+          if (res && res.success) {
+            toast.success(
+              wasRejected
+                ? 'Gửi chứng chỉ mới thành công và đã gửi lại hồ sơ chờ Admin xét duyệt!'
+                : 'Gửi chứng chỉ mới thành công! Đang chờ Admin xét duyệt.'
+            );
+            setIsCertModalOpen(false);
+            await loadDashboardData();
+          } else {
+            toast.error(res?.error || 'Gửi chứng chỉ thất bại.');
+          }
         }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err?.response?.data?.error || err?.message || 'Không thể gửi chứng chỉ.');
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Không thể gửi chứng chỉ.');
-    }
+    });
   };
 
   const handleDeleteCert = async (certId: string, title: string) => {
     if (!window.confirm(`Bạn có chắc muốn xóa chứng chỉ "${title}"?`)) return;
-    try {
-      const res = await tutorApi.deleteCertificate(certId);
-      if (res && res.success) {
-        toast.success('Xóa chứng chỉ thành công!');
-        loadDashboardData();
-      } else {
-        toast.error(res?.error || 'Xóa chứng chỉ thất bại.');
+    await runWithLock(`delete-cert-${certId}`, async () => {
+      try {
+        const res = await tutorApi.deleteCertificate(certId);
+        if (res && res.success) {
+          toast.success('Xóa chứng chỉ thành công!');
+          await loadDashboardData();
+        } else {
+          toast.error(res?.error || 'Xóa chứng chỉ thất bại.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Không thể xóa chứng chỉ.');
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Không thể xóa chứng chỉ.');
-    }
+    });
   };
 
   const loadLessonSummaryIntoEditor = useCallback(
@@ -1015,35 +1054,38 @@ export const useTeacherDashboard = () => {
     const courseId = selectedCourseForLessons?.course_id as string | undefined;
     if (!courseId) return;
 
-    setRegeneratingLessonId(lesson.lesson_id);
-    try {
-      const res = await courseApi.summarizeLesson(courseId, lesson.lesson_id, {
-        video_url: lesson.video_url || undefined,
-        file: customFile ?? null
-      });
-      if (res.success) {
-        toast.info('Đã gửi yêu cầu tạo tóm tắt AI! Kết quả sẽ tự động cập nhật sau giây lát.');
-        setCourseLessons((prev) =>
-          prev.map((item) =>
-            item.lesson_id === lesson.lesson_id
-              ? { ...item, summary_status: 'processing', summary_error: null }
-              : item
-          )
-        );
-        if (activeSummaryLesson?.lesson_id === lesson.lesson_id) {
-          setActiveSummaryLesson((prev) =>
-            prev ? { ...prev, summary_status: 'processing', summary_error: null } : null
+    await runWithLock(`regen-summary-${lesson.lesson_id}`, async () => {
+      setRegeneratingLessonId(lesson.lesson_id);
+      try {
+        const res = await courseApi.summarizeLesson(courseId, lesson.lesson_id, {
+          video_url: lesson.video_url || undefined,
+          file: customFile ?? null
+        });
+        if (res.success) {
+          toast.info('Đã gửi yêu cầu tạo tóm tắt AI! Kết quả sẽ tự động cập nhật sau giây lát.');
+          setCourseLessons((prev) =>
+            prev.map((item) =>
+              item.lesson_id === lesson.lesson_id
+                ? { ...item, summary_status: 'processing', summary_error: null }
+                : item
+            )
           );
-          setSummaryRegenerateFile(null);
+          if (activeSummaryLesson?.lesson_id === lesson.lesson_id) {
+            setActiveSummaryLesson((prev) =>
+              prev ? { ...prev, summary_status: 'processing', summary_error: null } : null
+            );
+            setSummaryRegenerateFile(null);
+          }
+        } else {
+          toast.error(res.error || 'Không thể kích hoạt tạo tóm tắt AI.');
         }
-      } else {
-        toast.error(res.error || 'Không thể kích hoạt tạo tóm tắt AI.');
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi yêu cầu tạo tóm tắt AI.'));
+      } finally {
+        setRegeneratingLessonId(null);
       }
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi yêu cầu tạo tóm tắt AI.'));
-    } finally {
-      setRegeneratingLessonId(null);
-    }
+    });
   };
 
   const handleSaveLessonSummary = async (e: React.FormEvent) => {
@@ -1065,48 +1107,51 @@ export const useTeacherDashboard = () => {
       .map((kw) => kw.trim())
       .filter(Boolean);
 
-    setIsSavingSummary(true);
-    try {
-      const res = await courseApi.updateLessonSummary(courseId, activeSummaryLesson.lesson_id, {
-        overview: summaryOverviewDraft.trim(),
-        key_points: keyPoints,
-        keywords,
-        transcript: summaryTranscriptDraft.trim() || null
-      });
-      if (res.success && res.data) {
-        toast.success('Đã lưu chỉnh sửa tóm tắt bài học!');
-        const saved = res.data;
-        setCourseLessons((prev) =>
-          prev.map((item) =>
-            item.lesson_id === saved.lesson_id
+    await runWithLock('save-summary', async () => {
+      setIsSavingSummary(true);
+      try {
+        const res = await courseApi.updateLessonSummary(courseId, activeSummaryLesson.lesson_id, {
+          overview: summaryOverviewDraft.trim(),
+          key_points: keyPoints,
+          keywords,
+          transcript: summaryTranscriptDraft.trim() || null
+        });
+        if (res.success && res.data) {
+          toast.success('Đã lưu chỉnh sửa tóm tắt bài học!');
+          const saved = res.data;
+          setCourseLessons((prev) =>
+            prev.map((item) =>
+              item.lesson_id === saved.lesson_id
+                ? {
+                  ...item,
+                  summary_status: saved.summary_status,
+                  has_ai_summary: saved.has_ai_summary,
+                  summary_error: null,
+                  summary_updated_at: saved.summary_updated_at
+                }
+                : item
+            )
+          );
+          setActiveSummaryLesson((prev) =>
+            prev
               ? {
-                ...item,
+                ...prev,
                 summary_status: saved.summary_status,
                 has_ai_summary: saved.has_ai_summary,
-                summary_error: null,
-                summary_updated_at: saved.summary_updated_at
+                summary_error: null
               }
-              : item
-          )
-        );
-        setActiveSummaryLesson((prev) =>
-          prev
-            ? {
-              ...prev,
-              summary_status: saved.summary_status,
-              has_ai_summary: saved.has_ai_summary,
-              summary_error: null
-            }
-            : null
-        );
-      } else {
-        toast.error(res.error || 'Lưu tóm tắt bài học thất bại.');
+              : null
+          );
+        } else {
+          toast.error(res.error || 'Lưu tóm tắt bài học thất bại.');
+        }
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu tóm tắt bài học.'));
+      } finally {
+        setIsSavingSummary(false);
       }
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu tóm tắt bài học.'));
-    } finally {
-      setIsSavingSummary(false);
-    }
+    });
   };
 
   const handleAddLessonSubmit = async (e: React.FormEvent) => {
@@ -1117,88 +1162,93 @@ export const useTeacherDashboard = () => {
       return;
     }
 
-    setIsSubmittingLesson(true);
-    try {
-      const res = editingLesson
-        ? await courseApi.updateLesson(selectedCourseForLessons.course_id, editingLesson.lesson_id, {
-          title: newLessonTitle.trim(),
-          video_url: newLessonUrl.trim(),
-          description: newLessonDesc.trim() || undefined,
-          auto_summarize: newLessonAutoSummarize,
-          file: newLessonTempFile
-        })
-        : await courseApi.addLesson(selectedCourseForLessons.course_id, {
-          title: newLessonTitle.trim(),
-          video_url: newLessonUrl.trim(),
-          description: newLessonDesc.trim() || undefined,
-          auto_summarize: newLessonAutoSummarize,
-          file: newLessonTempFile
-        });
+    await runWithLock('lesson-submit', async () => {
+      setIsSubmittingLesson(true);
+      try {
+        const res = editingLesson
+          ? await courseApi.updateLesson(selectedCourseForLessons.course_id, editingLesson.lesson_id, {
+            title: newLessonTitle.trim(),
+            video_url: newLessonUrl.trim(),
+            description: newLessonDesc.trim() || undefined,
+            auto_summarize: newLessonAutoSummarize,
+            file: newLessonTempFile
+          })
+          : await courseApi.addLesson(selectedCourseForLessons.course_id, {
+            title: newLessonTitle.trim(),
+            video_url: newLessonUrl.trim(),
+            description: newLessonDesc.trim() || undefined,
+            auto_summarize: newLessonAutoSummarize,
+            file: newLessonTempFile
+          });
 
-      if (res && res.success) {
-        const videoChangedOnEdit = Boolean(
-          editingLesson &&
-          (newLessonUrl.trim() !== (editingLesson.video_url || '') ||
-            Boolean(newLessonTempFile) ||
-            editingLesson.approval_status === 'rejected')
-        );
-        const approvalNotice =
-          !editingLesson || videoChangedOnEdit
-            ? ' Video sẽ ở trạng thái Chờ Admin duyệt trước khi học viên xem.'
-            : '';
+        if (res && res.success) {
+          const videoChangedOnEdit = Boolean(
+            editingLesson &&
+            (newLessonUrl.trim() !== (editingLesson.video_url || '') ||
+              Boolean(newLessonTempFile) ||
+              editingLesson.approval_status === 'rejected')
+          );
+          const approvalNotice =
+            !editingLesson || videoChangedOnEdit
+              ? ' Video sẽ ở trạng thái Chờ Admin duyệt trước khi học viên xem.'
+              : '';
 
-        toast.success(
-          (newLessonAutoSummarize
-            ? editingLesson
-              ? 'Cập nhật bài giảng thành công! AI đang tóm tắt lại nội dung...'
-              : 'Đăng bài giảng thành công! AI đang tóm tắt nội dung ở nền...'
-            : editingLesson
-              ? 'Cập nhật bài giảng video thành công!'
-              : 'Đăng bài giảng video mới thành công!') + approvalNotice
-        );
-        setEditingLesson(null);
-        setNewLessonTitle('');
-        setNewLessonUrl('');
-        setNewLessonDesc('');
-        setNewLessonAutoSummarize(true);
-        setNewLessonTempFile(null);
-        // Refresh lessons list
-        const detailRes = await courseApi.getDetail(selectedCourseForLessons.course_id);
-        if (detailRes && detailRes.success && detailRes.data) {
-          setCourseLessons((detailRes.data.lessons || []) as CourseLessonItem[]);
+          toast.success(
+            (newLessonAutoSummarize
+              ? editingLesson
+                ? 'Cập nhật bài giảng thành công! AI đang tóm tắt lại nội dung...'
+                : 'Đăng bài giảng thành công! AI đang tóm tắt nội dung ở nền...'
+              : editingLesson
+                ? 'Cập nhật bài giảng video thành công!'
+                : 'Đăng bài giảng video mới thành công!') + approvalNotice
+          );
+          setEditingLesson(null);
+          setNewLessonTitle('');
+          setNewLessonUrl('');
+          setNewLessonDesc('');
+          setNewLessonAutoSummarize(true);
+          setNewLessonTempFile(null);
+          const detailRes = await courseApi.getDetail(selectedCourseForLessons.course_id);
+          if (detailRes && detailRes.success && detailRes.data) {
+            setCourseLessons((detailRes.data.lessons || []) as CourseLessonItem[]);
+          }
+          await loadDashboardData();
+        } else {
+          toast.error(res?.error || (editingLesson ? 'Không thể cập nhật bài giảng.' : 'Không thể tạo bài giảng.'));
         }
-        loadDashboardData();
-      } else {
-        toast.error(res?.error || (editingLesson ? 'Không thể cập nhật bài giảng.' : 'Không thể tạo bài giảng.'));
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu bài giảng video.'));
+      } finally {
+        setIsSubmittingLesson(false);
       }
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu bài giảng video.'));
-    } finally {
-      setIsSubmittingLesson(false);
-    }
+    });
   };
 
   const handleDeleteLesson = async (lessonId: string, title: string) => {
     if (!selectedCourseForLessons) return;
     if (!window.confirm(`Bạn có chắc muốn xóa bài giảng "${title}"?`)) return;
-    try {
-      const res = await courseApi.deleteLesson(selectedCourseForLessons.course_id, lessonId);
-      if (res && res.success) {
-        toast.success('Xóa bài giảng video thành công!');
-        setCourseLessons((prev) => prev.filter((l) => l.lesson_id !== lessonId));
-        if (editingLesson && editingLesson.lesson_id === lessonId) {
-          cancelEditLesson();
+    await runWithLock(`delete-lesson-${lessonId}`, async () => {
+      try {
+        const res = await courseApi.deleteLesson(selectedCourseForLessons.course_id, lessonId);
+        if (res && res.success) {
+          toast.success('Xóa bài giảng video thành công!');
+          setCourseLessons((prev) => prev.filter((l) => l.lesson_id !== lessonId));
+          if (editingLesson && editingLesson.lesson_id === lessonId) {
+            cancelEditLesson();
+          }
+          if (activeSummaryLesson && activeSummaryLesson.lesson_id === lessonId) {
+            handleCloseLessonSummary();
+          }
+          await loadDashboardData();
+        } else {
+          toast.error(res?.error || 'Xóa bài giảng thất bại.');
         }
-        if (activeSummaryLesson && activeSummaryLesson.lesson_id === lessonId) {
-          handleCloseLessonSummary();
-        }
-        loadDashboardData();
-      } else {
-        toast.error(res?.error || 'Xóa bài giảng thất bại.');
+      } catch (err: unknown) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi xóa bài giảng.'));
       }
-    } catch (err: unknown) {
-      toast.error(getApiErrorMessage(err, 'Có lỗi xảy ra khi xóa bài giảng.'));
-    }
+    });
   };
 
   const allSchedules = courses.reduce((acc: any[], course) => {
@@ -1260,6 +1310,7 @@ export const useTeacherDashboard = () => {
     activeTab,
     setActiveTab,
     isLoading,
+    isActionLocked,
     teacherName,
     handleAvatarUpload,
     stats,

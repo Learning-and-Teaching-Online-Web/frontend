@@ -15,7 +15,8 @@ import {
   Camera,
   ClipboardList,
   ShieldCheck,
-  AlertCircle
+  AlertCircle,
+  Clock
 } from 'lucide-react';
 
 import '../styles/TeacherDashboard.css';
@@ -31,6 +32,7 @@ import { ProfileTab } from './teacher/tabs/ProfileTab';
 import { OfflineClassesTab } from './teacher/tabs/OfflineClassesTab';
 import { LessonManagementModal } from './teacher/LessonManagementModal';
 import { DocumentManagementModal } from './teacher/DocumentManagementModal';
+import { VerificationBanner } from './teacher/VerificationBanner';
 
 const TeacherDashboard: React.FC = () => {
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -39,6 +41,7 @@ const TeacherDashboard: React.FC = () => {
     activeTab,
     setActiveTab,
     isLoading,
+    isActionLocked,
     teacherName,
     handleAvatarUpload,
     stats,
@@ -88,6 +91,8 @@ const TeacherDashboard: React.FC = () => {
     courseDocuments,
     newDocTitle, setNewDocTitle,
     newDocUrl, setNewDocUrl,
+    newDocFileBase64, setNewDocFileBase64,
+    newDocFileName, setNewDocFileName,
     newDocType, setNewDocType,
     newDocDesc, setNewDocDesc,
     editingDocument,
@@ -183,7 +188,10 @@ const TeacherDashboard: React.FC = () => {
   const rawDisplayName = tutorProfile?.full_name || tutorProfile?.user?.full_name || teacherName || 'Gia sư';
   const displayName = rawDisplayName.replace(/^Học viên\s+/i, '');
   const avatarUrl = tutorProfile?.avatar_url || tutorProfile?.user?.avatar_url;
-  const isVerified = tutorProfile?.verified_status === 'approved';
+  const verifiedStatus = tutorProfile?.verified_status || 'pending';
+  const isVerified = verifiedStatus === 'approved';
+  const isRejected = verifiedStatus === 'rejected';
+  const profileRejectReason = tutorProfile?.admin_note?.trim() || '';
 
   const handleGoToDeposit = () => {
     setActiveTab('wallet');
@@ -207,21 +215,28 @@ const TeacherDashboard: React.FC = () => {
               type="file"
               ref={avatarInputRef}
               accept="image/*"
+              disabled={isActionLocked('avatar-upload')}
               style={{ display: 'none' }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) handleAvatarUpload(file);
+                e.target.value = '';
               }}
             />
 
             <div style={{ position: 'relative', display: 'inline-block', marginBottom: '16px' }}>
               <div
                 className="sidebar-avatar avatar-clickable"
-                onClick={() => avatarInputRef.current?.click()}
-                title="Nhấp vào đây để thay đổi ảnh đại diện gia sư"
+                onClick={() => {
+                  if (!isActionLocked('avatar-upload')) {
+                    avatarInputRef.current?.click();
+                  }
+                }}
+                title={isActionLocked('avatar-upload') ? 'Đang tải ảnh đại diện...' : 'Nhấp vào đây để thay đổi ảnh đại diện gia sư'}
                 style={{
                   position: 'relative',
-                  cursor: 'pointer',
+                  cursor: isActionLocked('avatar-upload') ? 'wait' : 'pointer',
+                  opacity: isActionLocked('avatar-upload') ? 0.7 : 1,
                   overflow: 'hidden',
                   padding: 0,
                   marginBottom: 0
@@ -244,10 +259,12 @@ const TeacherDashboard: React.FC = () => {
               <span
                 title={
                   isVerified
-                    ? 'Hồ sơ và chứng chỉ đã hợp lệ'
-                    : tutorProfile?.admin_note
-                      ? `Chứng chỉ chưa hợp lệ: ${tutorProfile.admin_note}`
-                      : 'Chứng chỉ chưa được xác thực - Nhấp để cập nhật'
+                    ? 'Hồ sơ gia sư đã được xác minh'
+                    : isRejected
+                      ? profileRejectReason
+                        ? `Hồ sơ bị từ chối: ${profileRejectReason}`
+                        : 'Hồ sơ bị từ chối - Nhấp để cập nhật'
+                      : 'Hồ sơ đang chờ Admin xét duyệt - Nhấp để cập nhật'
                 }
                 onClick={!isVerified ? () => setActiveTab('profile') : undefined}
                 style={{
@@ -264,15 +281,15 @@ const TeacherDashboard: React.FC = () => {
                   fontWeight: 700,
                   lineHeight: 1.2,
                   whiteSpace: 'nowrap',
-                  background: isVerified ? '#dcfce7' : '#fee2e2',
-                  color: isVerified ? '#15803d' : '#b91c1c',
-                  border: `1.5px solid ${isVerified ? '#86efac' : '#fca5a5'}`,
+                  background: isVerified ? '#dcfce7' : isRejected ? '#fee2e2' : '#fef3c7',
+                  color: isVerified ? '#15803d' : isRejected ? '#b91c1c' : '#b45309',
+                  border: `1.5px solid ${isVerified ? '#86efac' : isRejected ? '#fca5a5' : '#fcd34d'}`,
                   boxShadow: '0 2px 6px rgba(15, 23, 42, 0.12)',
                   cursor: !isVerified ? 'pointer' : 'default'
                 }}
               >
-                {isVerified ? <ShieldCheck size={12} /> : <AlertCircle size={12} />}
-                {isVerified ? 'Đã xác minh' : 'Chưa xác minh'}
+                {isVerified ? <ShieldCheck size={12} /> : isRejected ? <AlertCircle size={12} /> : <Clock size={12} />}
+                {isVerified ? 'Đã xác minh' : isRejected ? 'Bị từ chối' : 'Chờ duyệt'}
               </span>
             </div>
             <h3 className="sidebar-name">{displayName}</h3>
@@ -365,6 +382,15 @@ const TeacherDashboard: React.FC = () => {
         {/* MAIN DASHBOARD PANELS */}
         <main className="dashboard-main">
 
+          {/* VERIFICATION STATUS BANNER (PENDING / REJECTED) */}
+          {tutorProfile && !isApprovedTutor && (verifiedStatus === 'pending' || verifiedStatus === 'rejected') && (
+            <VerificationBanner
+              status={verifiedStatus}
+              reason={tutorProfile.admin_note}
+              onGoToProfile={activeTab !== 'profile' ? () => setActiveTab('profile') : undefined}
+            />
+          )}
+
           {/* ACTIVE TAB CONTENT */}
           {activeTab === 'overview' && (
             <OverviewTab
@@ -382,6 +408,7 @@ const TeacherDashboard: React.FC = () => {
               onCreateCourse={openCreateCourseModal}
               handleConfirmBooking={handleConfirmBooking}
               handleCancelBooking={handleCancelBooking}
+              isActionLocked={isActionLocked}
             />
           )}
 
@@ -392,6 +419,7 @@ const TeacherDashboard: React.FC = () => {
               openAddCertModal={openAddCertModal}
               handleDeleteCert={handleDeleteCert}
               formatVND={formatVND}
+              isActionLocked={isActionLocked}
             />
           )}
 
@@ -404,6 +432,7 @@ const TeacherDashboard: React.FC = () => {
               openLessonsModal={openLessonsModal}
               openDocumentsModal={openDocumentsModal}
               handleDeleteCourse={handleDeleteCourse}
+              isActionLocked={isActionLocked}
             />
           )}
 
@@ -421,6 +450,7 @@ const TeacherDashboard: React.FC = () => {
               formatDateString={formatDateString}
               handleConfirmBooking={handleConfirmBooking}
               handleCancelBooking={handleCancelBooking}
+              isActionLocked={isActionLocked}
             />
           )}
 
@@ -440,6 +470,7 @@ const TeacherDashboard: React.FC = () => {
               articleContent={articleContent} setArticleContent={setArticleContent}
               articleTags={articleTags} setArticleTags={setArticleTags}
               handleArticleSubmit={handleArticleSubmit}
+              isActionLocked={isActionLocked}
             />
           )}
 
@@ -851,9 +882,9 @@ const TeacherDashboard: React.FC = () => {
               })()}
 
               <div className="modal-actions">
-                <button type="button" className="btn-secondary-db" onClick={() => setIsCourseModalOpen(false)}>Hủy</button>
-                <button type="submit" className="btn-primary-db">
-                  {editingCourse ? 'Cập nhật khóa học' : 'Tạo khóa học'}
+                <button type="button" className="btn-secondary-db" disabled={isActionLocked('course-submit')} onClick={() => setIsCourseModalOpen(false)}>Hủy</button>
+                <button type="submit" className="btn-primary-db" disabled={isActionLocked('course-submit')}>
+                  {isActionLocked('course-submit') ? 'Đang xử lý...' : editingCourse ? 'Cập nhật khóa học' : 'Tạo khóa học'}
                 </button>
               </div>
             </form>
@@ -914,8 +945,10 @@ const TeacherDashboard: React.FC = () => {
               </div>
 
               <div className="modal-actions">
-                <button type="button" className="btn-secondary-db" onClick={() => setIsWithdrawModalOpen(false)}>Hủy</button>
-                <button type="submit" className="btn-primary-db">Gửi yêu cầu rút tiền</button>
+                <button type="button" className="btn-secondary-db" disabled={isActionLocked('withdraw-submit')} onClick={() => setIsWithdrawModalOpen(false)}>Hủy</button>
+                <button type="submit" className="btn-primary-db" disabled={isActionLocked('withdraw-submit')}>
+                  {isActionLocked('withdraw-submit') ? 'Đang xử lý...' : 'Gửi yêu cầu rút tiền'}
+                </button>
               </div>
             </form>
           </div>
@@ -1015,8 +1048,10 @@ const TeacherDashboard: React.FC = () => {
               </div>
 
               <div className="modal-actions">
-                <button type="button" className="btn-secondary-db" onClick={() => setIsCertModalOpen(false)}>Hủy</button>
-                <button type="submit" className="btn-primary-db">Gửi chứng chỉ</button>
+                <button type="button" className="btn-secondary-db" disabled={isActionLocked('cert-submit')} onClick={() => setIsCertModalOpen(false)}>Hủy</button>
+                <button type="submit" className="btn-primary-db" disabled={isActionLocked('cert-submit')}>
+                  {isActionLocked('cert-submit') ? 'Đang xử lý...' : 'Gửi chứng chỉ'}
+                </button>
               </div>
             </form>
           </div>
@@ -1049,6 +1084,7 @@ const TeacherDashboard: React.FC = () => {
         onCancelEdit={cancelEditLesson}
         handleAddLessonSubmit={handleAddLessonSubmit}
         handleDeleteLesson={handleDeleteLesson}
+        isActionLocked={isActionLocked}
         activeSummaryLesson={activeSummaryLesson}
         isLoadingSummary={isLoadingSummary}
         isSavingSummary={isSavingSummary}
@@ -1082,6 +1118,10 @@ const TeacherDashboard: React.FC = () => {
         setNewDocTitle={setNewDocTitle}
         newDocUrl={newDocUrl}
         setNewDocUrl={setNewDocUrl}
+        newDocFileBase64={newDocFileBase64}
+        setNewDocFileBase64={setNewDocFileBase64}
+        newDocFileName={newDocFileName}
+        setNewDocFileName={setNewDocFileName}
         newDocType={newDocType}
         setNewDocType={setNewDocType}
         newDocDesc={newDocDesc}
@@ -1091,6 +1131,7 @@ const TeacherDashboard: React.FC = () => {
         onCancelEdit={cancelEditDocument}
         handleAddDocumentSubmit={handleAddDocumentSubmit}
         handleDeleteDocument={handleDeleteDocument}
+        isActionLocked={isActionLocked}
       />
 
     </div>

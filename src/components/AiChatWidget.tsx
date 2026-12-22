@@ -241,6 +241,7 @@ export default function AiChatWidget() {
 
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
   const [failedRequest, setFailedRequest] = useState<AdvisorChatRequest | null>(null);
+  const inFlightChatRef = useRef(false);
 
   useEffect(() => {
     if (retryAfterSeconds <= 0) return undefined;
@@ -251,6 +252,8 @@ export default function AiChatWidget() {
   /** Gửi một yêu cầu đã dựng sẵn (dùng cho cả gửi mới và "Thử lại"). */
   const runRequest = useCallback(
     async (request: AdvisorChatRequest) => {
+      if (inFlightChatRef.current) return;
+      inFlightChatRef.current = true;
       setError(null);
       setFailedRequest(null);
       setQuickReplies([]);
@@ -270,6 +273,7 @@ export default function AiChatWidget() {
         }
         setFailedRequest(request);
       } finally {
+        inFlightChatRef.current = false;
         setIsLoading(false);
       }
     },
@@ -278,7 +282,7 @@ export default function AiChatWidget() {
 
   const sendMessage = useCallback(
     async (text: string) => {
-      if (isLoading || retryAfterSeconds > 0 || !isAdvisorMessageValid(text)) return;
+      if (inFlightChatRef.current || isLoading || retryAfterSeconds > 0 || !isAdvisorMessageValid(text)) return;
       const request = buildChatRequest({ message: text, messages, slots, lastCardIds, sessionId });
       setInput('');
       setMessages((prev) => [...prev, { id: createAdvisorMessageId('user'), role: 'user', content: request.message }]);

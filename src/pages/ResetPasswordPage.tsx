@@ -3,6 +3,8 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, CheckCircle2 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import authApi from '../services/authApi';
+import { isDuplicateRequestError } from '../services/axiosClient';
+import { useActionLock } from '../hooks/useActionLock';
 import '../styles/AuthPage.css';
 
 const ResetPasswordPage: React.FC = () => {
@@ -16,6 +18,7 @@ const ResetPasswordPage: React.FC = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const { runWithLock } = useActionLock();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,20 +43,23 @@ const ResetPasswordPage: React.FC = () => {
       return;
     }
 
-    setIsLoading(true);
-    try {
-      const res = await authApi.resetPassword({ token, newPassword });
-      if (res.success) {
-        setIsSuccess(true);
-        toast.success('Đặt lại mật khẩu thành công!');
-      } else {
-        toast.error(res.error || 'Đặt lại mật khẩu thất bại.');
+    await runWithLock('reset-password', async () => {
+      setIsLoading(true);
+      try {
+        const res = await authApi.resetPassword({ token, newPassword });
+        if (res.success) {
+          setIsSuccess(true);
+          toast.success('Đặt lại mật khẩu thành công!');
+        } else {
+          toast.error(res.error || 'Đặt lại mật khẩu thất bại.');
+        }
+      } catch (err: any) {
+        if (isDuplicateRequestError(err)) return;
+        toast.error(err.response?.data?.error || 'Đặt lại mật khẩu thất bại. Mã xác nhận có thể đã hết hạn (2 giờ).');
+      } finally {
+        setIsLoading(false);
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Đặt lại mật khẩu thất bại. Mã xác nhận có thể đã hết hạn (2 giờ).');
-    } finally {
-      setIsLoading(false);
-    }
+    });
   };
 
   return (
