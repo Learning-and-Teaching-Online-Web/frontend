@@ -592,7 +592,8 @@ export const useStudentDashboard = () => {
       handleLogout,
       handleAvatarFileChange,
       handleDeposit,
-      handlePayBooking
+      handlePayBooking,
+      refreshWalletData: fetchWalletData
     },
     helpers: {
       formatDate,

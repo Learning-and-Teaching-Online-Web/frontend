@@ -6,11 +6,15 @@ import type {
   UpdatePoliciesResultData,
 } from '../types/policy.types';
 import type { RefundBookingResult, TutorAffectedBookingsData } from '../types/tutorRefund.types';
+import type { AdminDashboardStatsData } from '../types/adminStats.types';
 
 export const adminApi = {
   // 1. Dashboard Stats
-  getStats: async () => {
-    const response = await axiosClient.get('/admin/stats');
+  getStats: async (params?: {
+    year?: number;
+    month?: number | 'all';
+  }): Promise<{ success: boolean; data?: AdminDashboardStatsData; error?: string }> => {
+    const response = await axiosClient.get('/admin/stats', { params });
     return response.data;
   },
 
@@ -86,7 +90,13 @@ export const adminApi = {
   },
 
   // 5. Payment & Payouts management
-  getTransactions: async (params: { page?: number; limit?: number }) => {
+  getTransactions: async (params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    paymentMethod?: string;
+    status?: string;
+  }) => {
     const response = await axiosClient.get('/admin/transactions', { params });
     return response.data;
   },

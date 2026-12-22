@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookOpen, Clock, Star, Check, PlayCircle, Radio } from 'lucide-react';
+import { BookOpen, Clock, Star, Check, PlayCircle, Radio, CreditCard } from 'lucide-react';
 import { toast } from 'react-toastify';
 import type { EnrolledCourse } from '../../../data/mockStudentData';
+import { paymentApi } from '../../../services/paymentApi';
 import ReviewModal from '../ReviewModal';
 import {
   countCoursesByType,
@@ -28,6 +29,49 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<EnrolledCourseSubTab>('all');
   const [selectedCourseForReview, setSelectedCourseForReview] = useState<EnrolledCourse | null>(null);
   const [reviewedCourseIds, setReviewedCourseIds] = useState<Set<string>>(new Set());
+  const [payingZaloPayBookingId, setPayingZaloPayBookingId] = useState<string | null>(null);
+  const [zalopayEnabled, setZalopayEnabled] = useState<boolean>(true);
+
+  useEffect(() => {
+    let active = true;
+    paymentApi
+      .getConfig()
+      .then((res) => {
+        if (active && res.success && res.data) {
+          setZalopayEnabled(res.data.zalopayEnabled);
+        }
+      })
+      .catch(() => {
+        // Keep default true if config check fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePayCourseViaZaloPay = async (bookingId: string) => {
+    try {
+      setPayingZaloPayBookingId(bookingId);
+      const res = await paymentApi.createZaloPayOrder({
+        purpose: 'course_booking',
+        bookingId,
+      });
+      if (res.success && res.data?.orderUrl) {
+        toast.info('Đang chuyển hướng sang cổng thanh toán ZaloPay...');
+        window.location.href = res.data.orderUrl;
+        return;
+      }
+      toast.error(res.error || 'Không thể khởi tạo giao dịch ZaloPay.');
+    } catch (err: unknown) {
+      const msg =
+        typeof err === 'object' && err !== null && 'response' in err
+          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
+          : undefined;
+      toast.error(msg || 'Không thể kết nối tới cổng ZaloPay.');
+    } finally {
+      setPayingZaloPayBookingId(null);
+    }
+  };
 
   const videoCount = useMemo(() => countCoursesByType(enrolledCourses, 'video'), [enrolledCourses]);
   const onlineCount = useMemo(() => countCoursesByType(enrolledCourses, 'online'), [enrolledCourses]);
@@ -165,28 +209,54 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     <div style={{ display: 'flex', gap: '8px', width: '100%', justifyContent: 'flex-end', marginTop: '6px', flexWrap: 'wrap' }}>
                       {/* Button pay now if unpaid */}
                       {isUnpaid && onPay && (
-                        <button
-                          onClick={async () => {
-                            if (course.booking_id && window.confirm(`Bạn xác nhận thanh toán học phí cho khóa học "${course.title}"?`)) {
-                              await onPay(course.booking_id);
-                            }
-                          }}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            background: 'linear-gradient(135deg, #f97316, #ea580c)',
-                            color: '#ffffff',
-                            border: 'none',
-                            fontSize: '13px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            boxShadow: '0 4px 12px rgba(249, 115, 22, 0.3)'
-                          }}
-                        >
-                          Thanh toán ngay
-                        </button>
+                        <>
+                          <button
+                            onClick={async () => {
+                              if (course.booking_id && window.confirm(`Bạn xác nhận thanh toán học phí bằng Ví nội bộ cho khóa học "${course.title}"?`)) {
+                                await onPay(course.booking_id);
+                              }
+                            }}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              background: 'linear-gradient(135deg, #f97316, #ea580c)',
+                              color: '#ffffff',
+                              border: 'none',
+                              fontSize: '13px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              boxShadow: '0 4px 12px rgba(249, 115, 22, 0.3)'
+                            }}
+                          >
+                            Thanh toán Ví
+                          </button>
+                          {course.booking_id && zalopayEnabled && (
+                            <button
+                              type="button"
+                              disabled={payingZaloPayBookingId === course.booking_id}
+                              onClick={() => void handlePayCourseViaZaloPay(course.booking_id!)}
+                              style={{
+                                padding: '6px 12px',
+                                borderRadius: '8px',
+                                background: 'linear-gradient(135deg, #0068ff, #004ecc)',
+                                color: '#ffffff',
+                                border: 'none',
+                                fontSize: '13px',
+                                fontWeight: 700,
+                                cursor: payingZaloPayBookingId === course.booking_id ? 'not-allowed' : 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                boxShadow: '0 4px 12px rgba(0, 104, 255, 0.3)'
+                              }}
+                            >
+                              <CreditCard size={14} />
+                              {payingZaloPayBookingId === course.booking_id ? 'Đang chuyển...' : 'ZaloPay'}
+                            </button>
+                          )}
+                        </>
                       )}
 
                       {/* Button Review */}
