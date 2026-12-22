@@ -15,6 +15,7 @@ const MOCK_POLICIES: PublicPoliciesData = {
   constants: {
     platform_fee_percent: 12,
     commission_rate_percent: 30,
+    student_commission_percent: 12,
     escrow_payment_deadline_hours: 36,
     refund_window_days: 10,
     student_fault_penalty_percent: 15,

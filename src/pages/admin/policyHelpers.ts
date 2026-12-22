@@ -15,9 +15,10 @@ export type PolicySectionRouteGroup = 'all' | 'terms' | 'privacy' | 'policies';
 export const DEFAULT_POLICY_SETTINGS: PolicySettingsConfig = {
   platform_fee_percent: 10,
   commission_rate_percent: 35,
+  student_commission_percent: 15,
   escrow_payment_deadline_hours: 48,
   refund_window_days: 7,
-  student_fault_penalty_percent: 10,
+  student_fault_penalty_percent: 20,
   tutor_fault_penalty_percent: 20,
   attendance_late_grace_minutes: 15,
   allow_online_video_refund: false,
@@ -35,6 +36,12 @@ export const DEFAULT_POLICY_CONSTRAINTS: PolicyConstraintsMap = {
     min: 0,
     max: 80,
     label: 'Phí nhận lớp Offline của gia sư (%)',
+  },
+  student_commission_percent: {
+    kind: 'number',
+    min: 0,
+    max: 50,
+    label: 'Hoa hồng lớp Offline từ học viên (%)',
   },
   escrow_payment_deadline_hours: {
     kind: 'number',
@@ -103,6 +110,13 @@ export const POLICY_FIELD_DESCRIPTORS: PolicyFieldDescriptor[] = [
       'Tỷ lệ phần trăm phí nhận lớp Offline gia sư cần nộp ký quỹ tính trên học phí tháng đầu tiên.',
   },
   {
+    key: 'student_commission_percent',
+    group: 'offline_escrow',
+    unit: '%',
+    description:
+      'Tỷ lệ phần trăm học phí tháng đầu nền tảng giữ lại làm hoa hồng khi hết thời hạn bảo hộ mà không có khiếu nại. Phần còn lại tự động hoàn về ví học viên.',
+  },
+  {
     key: 'escrow_payment_deadline_hours',
     group: 'offline_escrow',
     unit: 'giờ',
@@ -163,6 +177,7 @@ export const POLICY_GROUPS: Array<{ key: PolicyGroupKey; title: string; subtitle
 export const NUMERIC_POLICY_KEYS: NumericPolicyFieldKey[] = [
   'platform_fee_percent',
   'commission_rate_percent',
+  'student_commission_percent',
   'escrow_payment_deadline_hours',
   'refund_window_days',
   'student_fault_penalty_percent',
@@ -238,6 +253,9 @@ export interface PolicyPreviewCalculation {
   allowOnlineVideoRefund: boolean;
   commissionRatePercent: number;
   offlinePlacementFeeAmount: number;
+  studentCommissionPercent: number;
+  studentCommissionAmount: number;
+  studentDepositReturnAmount: number;
   escrowPaymentDeadlineHours: number;
   refundWindowDays: number;
   studentFaultPenaltyPercent: number;
@@ -267,6 +285,12 @@ export function calculatePolicyPreviews(
     : DEFAULT_POLICY_SETTINGS.commission_rate_percent;
   const offlinePlacementFeeAmount = Math.round((safeAmount * commissionRatePercent) / 100);
 
+  const studentCommissionPercent = Number.isFinite(settings.student_commission_percent)
+    ? settings.student_commission_percent
+    : DEFAULT_POLICY_SETTINGS.student_commission_percent;
+  const studentCommissionAmount = Math.round((safeAmount * studentCommissionPercent) / 100);
+  const studentDepositReturnAmount = safeAmount - studentCommissionAmount;
+
   const studentFaultPenaltyPercent = Number.isFinite(settings.student_fault_penalty_percent)
     ? settings.student_fault_penalty_percent
     : DEFAULT_POLICY_SETTINGS.student_fault_penalty_percent;
@@ -290,6 +314,9 @@ export function calculatePolicyPreviews(
     allowOnlineVideoRefund: Boolean(settings.allow_online_video_refund),
     commissionRatePercent,
     offlinePlacementFeeAmount,
+    studentCommissionPercent,
+    studentCommissionAmount,
+    studentDepositReturnAmount,
     escrowPaymentDeadlineHours: settings.escrow_payment_deadline_hours,
     refundWindowDays: settings.refund_window_days,
     studentFaultPenaltyPercent,
@@ -310,6 +337,8 @@ export const POLICY_PLACEHOLDER_TOKENS = [
   '[PLATFORM_FEE_PERCENT]',
   '[TUTOR_SHARE_PERCENT]',
   '[COMMISSION_RATE_PERCENT]',
+  '[STUDENT_COMMISSION_PERCENT]',
+  '[STUDENT_DEPOSIT_RETURN_PERCENT]',
   '[ESCROW_DEADLINE_HOURS]',
   '[REFUND_WINDOW_DAYS]',
   '[STUDENT_FAULT_PENALTY_PERCENT]',
@@ -324,6 +353,10 @@ export function resolvePolicyPlaceholders(text: string, settings: PolicySettings
   const tutorShare = Math.round((100 - settings.platform_fee_percent) * 100) / 100;
   const studentRefund = Math.round((100 - settings.student_fault_penalty_percent) * 100) / 100;
   const tutorRefund = Math.round((100 - settings.tutor_fault_penalty_percent) * 100) / 100;
+  const studentCommission = Number.isFinite(settings.student_commission_percent)
+    ? settings.student_commission_percent
+    : DEFAULT_POLICY_SETTINGS.student_commission_percent;
+  const studentDepositReturn = Math.round((100 - studentCommission) * 100) / 100;
   const onlineRefundNote = settings.allow_online_video_refund
     ? 'Khóa Online và Video được hỗ trợ xem xét hoàn tiền theo quy định hiện hành trên hệ thống.'
     : 'Hiện chưa có chức năng hoàn tiền sau khi đã thanh toán khóa Online hoặc Video.';
@@ -332,6 +365,8 @@ export function resolvePolicyPlaceholders(text: string, settings: PolicySettings
     '[PLATFORM_FEE_PERCENT]': String(settings.platform_fee_percent),
     '[TUTOR_SHARE_PERCENT]': String(tutorShare),
     '[COMMISSION_RATE_PERCENT]': String(settings.commission_rate_percent),
+    '[STUDENT_COMMISSION_PERCENT]': String(studentCommission),
+    '[STUDENT_DEPOSIT_RETURN_PERCENT]': String(studentDepositReturn),
     '[ESCROW_DEADLINE_HOURS]': String(settings.escrow_payment_deadline_hours),
     '[REFUND_WINDOW_DAYS]': String(settings.refund_window_days),
     '[STUDENT_FAULT_PENALTY_PERCENT]': String(settings.student_fault_penalty_percent),
@@ -439,19 +474,19 @@ export const FALLBACK_POLICY_SECTIONS: PolicySectionItem[] = [
     id: 'offline_flow',
     title: 'Quy trình học Offline với gia sư tại nhà',
     content:
-      'Sau khi Admin giao lớp, hai bên có [ESCROW_DEADLINE_HOURS] giờ để nộp ký quỹ và có [REFUND_WINDOW_DAYS] ngày đầu để gửi yêu cầu hủy lớp hoặc hoàn tiền.',
+      'Sau khi Admin giao lớp, hai bên có [ESCROW_DEADLINE_HOURS] giờ để nộp ký quỹ và có [REFUND_WINDOW_DAYS] ngày đầu để gửi yêu cầu hủy lớp hoặc hoàn tiền. Hết hạn mà không có khiếu nại, học viên được hoàn [STUDENT_DEPOSIT_RETURN_PERCENT]% học phí tháng đầu.',
   },
   {
     id: 'escrow_48h',
     title: 'Ký quỹ giữ chỗ khi học Offline',
     content:
-      'Học viên nộp 100% học phí tháng đầu và gia sư nộp [COMMISSION_RATE_PERCENT]% phí nhận lớp trong vòng [ESCROW_DEADLINE_HOURS] giờ.',
+      'Học viên nộp 100% học phí tháng đầu làm tiền đặt cọc và gia sư nộp [COMMISSION_RATE_PERCENT]% phí nhận lớp trong vòng [ESCROW_DEADLINE_HOURS] giờ. Nền tảng thu [STUDENT_COMMISSION_PERCENT]% từ học viên, phần còn lại được hoàn khi hết thời hạn bảo hộ.',
   },
   {
     id: 'refund_7_days',
     title: 'Hủy lớp và hoàn tiền Offline trong [REFUND_WINDOW_DAYS] ngày',
     content:
-      'Trong vòng [REFUND_WINDOW_DAYS] ngày kể từ ngày giao lớp: lỗi thuộc học viên bị phạt [STUDENT_FAULT_PENALTY_PERCENT]% học phí; lỗi thuộc gia sư bị phạt [TUTOR_FAULT_PENALTY_PERCENT]% phí nhận lớp.',
+      'Trong vòng [REFUND_WINDOW_DAYS] ngày kể từ ngày giao lớp: lỗi thuộc học viên bị phạt [STUDENT_FAULT_PENALTY_PERCENT]% học phí; lỗi thuộc gia sư bị phạt [TUTOR_FAULT_PENALTY_PERCENT]% phí nhận lớp. Hết hạn mà không có khiếu nại, học viên được hoàn [STUDENT_DEPOSIT_RETURN_PERCENT]% học phí tháng đầu.',
   },
   {
     id: 'role_restrictions',
@@ -513,7 +548,7 @@ export const FALLBACK_POLICY_FAQS: PolicyFaqItem[] = [
     id: 'faq-4',
     question: 'Học viên hoặc gia sư được yêu cầu hủy lớp/hoàn tiền Offline trong bao lâu?',
     answer:
-      'Trong vòng [REFUND_WINDOW_DAYS] ngày kể từ khi lớp được giao, hai bên có thể gửi yêu cầu hủy lớp và hoàn tiền. Lỗi thuộc học viên bị phạt [STUDENT_FAULT_PENALTY_PERCENT]% học phí; lỗi thuộc gia sư bị phạt [TUTOR_FAULT_PENALTY_PERCENT]% phí nhận lớp.',
+      'Trong vòng [REFUND_WINDOW_DAYS] ngày kể từ khi lớp được giao, hai bên có thể gửi yêu cầu hủy lớp và hoàn tiền. Lỗi thuộc học viên bị phạt [STUDENT_FAULT_PENALTY_PERCENT]% học phí; lỗi thuộc gia sư bị phạt [TUTOR_FAULT_PENALTY_PERCENT]% phí nhận lớp. Hết hạn mà không có khiếu nại, học viên được hoàn [STUDENT_DEPOSIT_RETURN_PERCENT]% học phí tháng đầu.',
   },
   {
     id: 'faq-5',

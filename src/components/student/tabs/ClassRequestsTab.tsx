@@ -106,7 +106,7 @@ const PaymentCountdown: React.FC<{ deadline?: string; onExpire?: () => void }> =
   if (!deadline) {
     return (
       <div style={{ color: '#b45309', fontWeight: 600, fontSize: '0.82rem', marginTop: '4px' }}>
-        ⏳ Thời hạn nộp học phí: 24 giờ kể từ khi được xếp gia sư
+        ⏳ Thời hạn nộp học phí: 48 giờ kể từ khi được xếp gia sư
       </div>
     );
   }
@@ -650,6 +650,12 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
 
             const refundTickets = item.refund_tickets || (item as any).refundTickets || [];
             const hasPendingRefund = refundTickets.some((t: any) => t.status === 'PENDING') || (item as any).has_pending_refund;
+            const tuitionPayment = (item.payments || []).find((p: any) => p.type === 'STUDENT_TUITION');
+            const isDepositSettled = Boolean(isActiveClass && tuitionPayment && tuitionPayment.status === 'PARTIALLY_REFUNDED');
+            const isProtectionOver = Boolean(item.refund_deadline && new Date(item.refund_deadline).getTime() <= Date.now());
+            const depositPaid = tuitionPayment ? Number(tuitionPayment.paid_amount ?? tuitionPayment.required_amount ?? 0) : 0;
+            const depositReturned = tuitionPayment ? Number(tuitionPayment.refunded_amount ?? 0) : 0;
+            const depositReturnPercent = depositPaid > 0 ? Math.round((depositReturned / depositPaid) * 100) : 0;
 
             return (
               <div 
@@ -941,14 +947,27 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                       <span style={{ color: '#166534', fontWeight: 700, fontSize: '0.88rem' }}>
                         ✓ Lớp học đang hoạt động (ACTIVE).
                       </span>
-                      {item.refund_deadline && (
+                      {isDepositSettled ? (
                         <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
-                          Cửa sổ bảo hộ hủy/hoàn tiền 7 ngày có hiệu lực đến: {new Date(item.refund_deadline).toLocaleString('vi-VN')}
+                          Đã hoàn {depositReturnPercent}% học phí tháng đầu ({depositReturned.toLocaleString('vi-VN')}đ) về ví. Từ tháng sau bạn trả học phí trực tiếp cho gia sư.
                         </span>
-                      )}
+                      ) : item.refund_deadline && !isProtectionOver ? (
+                        <>
+                          <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
+                            Thời hạn bảo hộ hủy/hoàn tiền có hiệu lực đến: {new Date(item.refund_deadline).toLocaleString('vi-VN')}
+                          </span>
+                          <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
+                            Hết thời hạn bảo hộ mà không có khiếu nại, phần lớn học phí tháng đầu (theo chính sách hiện hành) sẽ tự động hoàn về ví của bạn.
+                          </span>
+                        </>
+                      ) : item.refund_deadline ? (
+                        <span style={{ color: '#15803d', fontSize: '0.8rem', display: 'block', marginTop: '2px' }}>
+                          Đã hết thời hạn bảo hộ. Hệ thống đang chốt và hoàn học phí tháng đầu về ví của bạn.
+                        </span>
+                      ) : null}
                     </div>
 
-                    <button
+                    {!isDepositSettled && !isProtectionOver && <button
                       type="button"
                       onClick={() => setRefundModalItem(item)}
                       style={{
@@ -967,7 +986,7 @@ export const ClassRequestsTab: React.FC<ClassRequestsTabProps> = ({
                     >
                       <RotateCcw size={14} />
                       Yêu cầu hủy lớp / Hoàn tiền
-                    </button>
+                    </button>}
                   </div>
                 ) : null}
 
