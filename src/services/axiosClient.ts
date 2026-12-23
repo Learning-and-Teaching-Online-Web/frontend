@@ -45,6 +45,7 @@ function isExemptMutationUrl(url?: string): boolean {
   if (!url) return false;
   const normalized = url.split('?')[0];
   if (normalized.includes('/auth/refresh')) return true;
+  if (normalized.includes('/payments/zalopay/verify')) return true;
   if (/\/attendance\/(heartbeat|leave)$/.test(normalized)) return true;
   if (/\/watch-progress$/.test(normalized)) return true;
   return false;

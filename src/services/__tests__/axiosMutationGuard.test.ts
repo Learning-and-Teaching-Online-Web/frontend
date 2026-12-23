@@ -119,4 +119,23 @@ describe('axiosClient global double-click mutation guard', () => {
     expect(retryRes.status).toBe(200);
     expect(callCount).toBe(2);
   });
+
+  it('miễn trừ /payments/zalopay/verify để nút Kiểm tra lại không bị chặn bởi cooldown', async () => {
+    let callCount = 0;
+
+    axiosClient.defaults.adapter = async (config) => {
+      callCount += 1;
+      return {
+        data: { success: true, data: { status: 'pending' } },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    };
+
+    await axiosClient.post('/payments/zalopay/verify', { app_trans_id: '261223_12345' });
+    await axiosClient.post('/payments/zalopay/verify', { app_trans_id: '261223_12345' });
+    expect(callCount).toBe(2);
+  });
 });
