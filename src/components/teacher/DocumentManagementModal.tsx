@@ -48,6 +48,17 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
   handleAddDocumentSubmit,
   handleDeleteDocument
 }) => {
+  const [uploadMethod, setUploadMethod] = React.useState<'url' | 'file'>('file');
+
+  // Switch upload method automatically if editing and has URL but no file
+  React.useEffect(() => {
+    if (editingDocument && editingDocument.file_url && !editingDocument.file_url.includes('supabase')) {
+      setUploadMethod('url');
+    } else {
+      setUploadMethod('file');
+    }
+  }, [editingDocument]);
+
   if (!isOpen || !selectedCourse) return null;
 
   const getFileIcon = (type: string) => {
@@ -60,17 +71,6 @@ export const DocumentManagementModal: React.FC<DocumentManagementModalProps> = (
       default: return <FileText size={18} color="#64748b" />;
     }
   };
-
-  const [uploadMethod, setUploadMethod] = React.useState<'url' | 'file'>('file');
-
-  // Switch upload method automatically if editing and has URL but no file
-  React.useEffect(() => {
-    if (editingDocument && editingDocument.file_url && !editingDocument.file_url.includes('supabase')) {
-      setUploadMethod('url');
-    } else {
-      setUploadMethod('file');
-    }
-  }, [editingDocument]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

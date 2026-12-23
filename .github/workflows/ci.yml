@@ -27,3 +27,6 @@ jobs:
       - name: Check Frontend Build
         run: npm run build
 
+
+      - name: Run Tests
+        run: npm test

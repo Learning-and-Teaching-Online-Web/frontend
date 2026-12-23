@@ -49,7 +49,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
 
   // Google Role Modal state
   const [showGoogleRoleModal, setShowGoogleRoleModal] = useState(false);
-  const [googleSignupData, setGoogleSignupData] = useState<{ email: string; fullName: string; googleId: string } | null>(null);
+  const [googleSignupData, setGoogleSignupData] = useState<{ email: string; fullName: string; googleId: string; signupToken: string } | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
 
@@ -92,8 +92,9 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
       const email = searchParams.get('email') || '';
       const fullName = searchParams.get('fullName') || '';
       const googleId = searchParams.get('googleId') || '';
+      const signupToken = searchParams.get('signupToken') || '';
 
-      setGoogleSignupData({ email, fullName, googleId });
+      setGoogleSignupData({ email, fullName, googleId, signupToken });
       setShowGoogleRoleModal(true);
     }
 
@@ -239,7 +240,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
   };
 
   const handleGoogleLogin = () => {
-    const backendUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const backendUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
     window.location.href = `${backendUrl}/auth/google`;
   };
 
@@ -252,6 +253,7 @@ const AuthPage: React.FC<AuthPageProps> = ({ initialMode = 'login' }) => {
         email: googleSignupData.email,
         fullName: googleSignupData.fullName,
         googleId: googleSignupData.googleId,
+        signupToken: googleSignupData.signupToken,
         role: selectedRole
       });
 
